@@ -31,4 +31,53 @@ Reject(() => G.Normalize(new[] { new G.Vertex(0, 100), new G.Vertex(40, 99), new
 Reject(() => G.Normalize(new[] { new G.Vertex(0, double.NaN), new G.Vertex(60, 98) }));
 Reject(() => G.Normalize(new[] { new G.Vertex(0, 100), new G.Vertex(0, 98) }));
 Reject(() => G.FitPipe(straight, 0, 0));
+
+// Interior-calibrated transforms must work beyond every graph edge and preserve
+// real elevations despite exaggeration, a reversed station axis or rotation.
+var frame = new G.Frame(100, 900, 1000, 2000, 100, 1100, 2000, 10, 1000, 2050);
+var outside = frame.FromXY(900, 1950);
+Equal(outside.Station, 0); Equal(outside.Elevation, 890);
+var rotated = new G.Frame(100, 900, 1000, 2000, 100, 1000, 2100, 10, 950, 2000);
+var rotatedPoint = rotated.FromXY(950, 1950);
+Equal(rotatedPoint.Station, 50); Equal(rotatedPoint.Elevation, 910);
+var reversed = new G.Frame(100, 900, 1000, 2000, 100, 900, 2000, 10, 1000, 2050);
+Equal(reversed.FromXY(1150, 1950).Station, -50);
+Equal(frame.StationScale, 1); Equal(frame.ElevationScale, 5);
+Reject(() => new G.Frame(0, 0, 0, 0, 100, 0, 0, 10, 0, 0));
+
+// Both endpoints can be outside a view while the intervening target crosses it.
+var extended = G.Normalize(new[] { new G.Vertex(-50, 100), new G.Vertex(150, 98) });
+Equal(G.OverlapLength(extended, frame, 0, 100, 90, 110), Math.Sqrt(10000 + 25));
+var clipped = G.ClipStations(extended, 0, 100);
+Equal(clipped[0].Station, 0); Equal(clipped[0].Elevation, 99.5);
+Equal(clipped.Last().Station, 100); Equal(clipped.Last().Elevation, 98.5);
+Equal(G.FitPipe(clipped, 20, 80).Item1, 99.3);
+Equal(G.FitPipe(clipped, 20, 80).Item2, 98.7);
+var nearBorder = G.Normalize(new[] { new G.Vertex(-50, 89.5), new G.Vertex(150, 89.5) });
+Equal(G.OverlapLength(nearBorder, frame, 0, 100, 90, 110), 0);
+// Five plotted drawing units correspond to one elevation unit at 5x exaggeration.
+Equal(G.OverlapLength(nearBorder, frame, -5, 105, 89, 111), 110);
+var farAway = G.Normalize(new[] { new G.Vertex(-50, 80), new G.Vertex(150, 80) });
+Equal(G.OverlapLength(farAway, frame, -5, 105, 89, 111), 0);
+var clippedDrop = G.ClipStations(G.Normalize(source), 60, 240);
+Equal(G.FitPipe(clippedDrop, 120, 180).Item2, 113.1);
+Equal(G.FitPipe(clippedDrop, 180, 240).Item1, 111.1);
+// A vertical segment just outside the clipping edge cannot cause division by zero.
+var outsideDrop = G.Normalize(new[] { new G.Vertex(-0.00005, 100), new G.Vertex(-0.00005, 98), new G.Vertex(60, 97) });
+Equal(G.ClipStations(outsideDrop, 0, 60)[0].Station, 0);
+
+// Mixed picks: label -> profile graphic -> model part, spanning labels, noise,
+// unchecked-view parts and cyclic references. Only unique eligible parts survive.
+var refs = new Dictionary<int, int[]> {
+    [10] = new[] { 11 }, [11] = new[] { 1 }, [12] = new[] { 1, 2 },
+    [20] = Array.Empty<int>(), [30] = new[] { 31 }, [31] = new[] { 30 }
+};
+IEnumerable<int> Links(int id) => refs.TryGetValue(id, out var links) ? links : Array.Empty<int>();
+var recognized = G.ResolveParts(new[] { 10, 12, -1, 3, 30 }, id => id == 1 || id == 2, Links, out int ignored);
+Equal(recognized.Count, 2); Equal(ignored, 3);
+if (!recognized.SetEquals(new[] { 1, 2 })) throw new Exception("Incorrect resolved model parts");
+Equal(G.ResolveParts(new[] { 1, 10, 11 }, id => id == 1, Links, out ignored).Count, 1);
+Equal(ignored, 0);
+Equal(G.ResolveParts(new[] { 20 }, id => id == 1 || id == 2, Links, out ignored).Count, 0);
+Equal(ignored, 1);
 Console.WriteLine($"Pipe invert geometry: {passed} checks passed.");

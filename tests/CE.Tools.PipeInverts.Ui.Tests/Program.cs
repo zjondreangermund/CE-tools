@@ -69,6 +69,14 @@ internal static class Program
                 list.SetItemChecked(31, true);
                 toggle.PerformClick(); toggle.PerformClick();
                 Check(panel.Visible && state.Views.SetEquals(new[] { choices[31].Id }), "Reopening must preserve checks and remain operable.");
+                if (update)
+                {
+                    var tolerance = Find<NumericUpDown>(form, "ViewOverlapTolerance");
+                    Check(tolerance.Value == 5m && tolerance.Minimum == 0, "View tolerance must have a usable nonnegative default.");
+                    tolerance.Value = 12.500m;
+                    Find<Button>(form, "PickTargets").PerformClick();
+                    Check(state.ViewOverlapTolerance == 12.500m, "Tolerance must persist when leaving the popup for drawing selection.");
+                }
             }
             catch (Exception ex) { failure = ex; }
             finally { form.Close(); }
@@ -78,5 +86,7 @@ internal static class Program
         using var reopened = new PipeInvertDialog(state, choices, new[] { "0", "CE-SEWER-INVERT" }, update);
         Check(Find<CheckedListBox>(reopened, "ProfileViewsList").CheckedItems.Count == 1,
             "Recreating the dialog after CAD selection must preserve checked views.");
+        if (update) Check(Find<NumericUpDown>(reopened, "ViewOverlapTolerance").Value == 12.500m,
+            "Recreated update dialog must retain the chosen overlap tolerance.");
     }
 }

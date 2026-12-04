@@ -14,9 +14,12 @@ and the Final Sewer Production workflow under Existing Network Maintenance.
 1. Expand the profile-view checklist and tick individual views, Select all or Clear all.
    It opens inside the same popup so Civil 3D modal ownership cannot hide a
    separate floating menu. Use Done or the header again to collapse the list.
-2. Choose the target layer filter, then pick multiple target polylines in the drawing.
-3. Pick multiple pipes and structures displayed in those views, or choose all
-   displayed parts in the scope dropdown.
+2. Choose the target layer filter and View border tolerance (default 5.000
+   plotted drawing units), then pick multiple target polylines in the drawing.
+3. Pick multiple pipes, structures or their native plan/profile labels. Other
+   selected objects (including profile-view frames) are skipped without an
+   interrupting popup; counts appear in the CAD command history. Use the scope
+   dropdown to explicitly include all displayed parts when needed.
 4. Set connected-structure inclusion, sump offset and rim movement in the popup.
 5. Review the proposed pipe elevations and counts, then Apply.
 
@@ -27,8 +30,10 @@ Apply/Draw and Cancel remain pinned below the scrolling settings.
 
 ## Geometry and structure behavior
 
-- Conversion uses the native profile-view station/elevation APIs, including
-  vertical exaggeration; drawing Y is never treated as a real elevation.
+- Conversion calibrates station/elevation axes from three interior native
+  profile-view points, including exaggeration and axis direction. The resulting
+  transform can read polyline vertices beyond the grid; drawing Y is never
+  treated as a real elevation.
 - Pipe Z coordinates include half the pipe's inner height above its invert.
   Endpoints with wall offsets are evaluated on the centre-to-centre target grade.
 - At a drop, each pipe samples the target segment on its own side of the structure.
@@ -42,7 +47,8 @@ Apply/Draw and Cancel remain pinned below the scrolling settings.
   rim surface adjustment on those structures.
 - Native labels read the changed model after regeneration. Static text is not
   rewritten, and label styles/text sizes are not changed.
-- Conflicting targets for the same pipe, overlapping targets, uncovered selected
+- Coincident overlapping targets are accepted when they produce the same pipe
+  inverts within the existing numeric precision. Conflicting targets, uncovered selected
   pipes, referenced parts, locked part layers and incompatible structure
   constraints stop the update. All changes share one transaction and roll back
   on failure. Endpoint and structure checks reject unintended changes to other
@@ -50,8 +56,16 @@ Apply/Draw and Cancel remain pinned below the scrolling settings.
 
 ## Supported target scope
 
-Use open, straight-segment lightweight polylines entirely inside one checked,
-unsplit profile view. Multiple disjoint targets can belong to the same view.
+Use open, straight-segment lightweight polylines crossing a checked, unsplit
+profile view or its chosen tolerance margin. End vertices may extend past any
+view border; even a segment with both ends outside can match its intervening
+overlap. The entire target still defines the selected pipe ends, including
+ends outside the plotted range. Multiple disjoint targets can belong to one view.
+When view borders overlap, assignment prefers the greatest actual grid
+intersection and then selected-part coverage. Equally strong assignments are
+checked for conflicting pipe elevations before any edit.
+The border tolerance expands only view association, not invert precision or
+target coverage: it does not invent a grade beyond the target's own endpoints.
 Targets may be drawn in either direction but cannot backtrack in station.
 Polyline bends or vertical drops inside a single pipe are rejected because a
 straight pipe cannot match them: put a structure at that location first.
@@ -65,13 +79,15 @@ geometry constraints, especially at wall-offset connections.
 
 ## Validation
 
-- `dotnet run --project tests/CE.Tools.PipeInverts.Tests`: 20 geometry checks.
+- `dotnet run --project tests/CE.Tools.PipeInverts.Tests`: geometry, outside-grid
+  transforms, clipping, tolerance and mixed-reference selection checks.
 - `dotnet build tests/CE.Tools.PipeInverts.ApiCompile.Tests`: Civil 3D 2024
   API compile check, including the popup controls.
 - `dotnet run --project tests/CE.Tools.PipeInverts.Ui.Tests` (Windows): exercises
   the actual dialog and theme with CAD identity doubles; checks expansion,
   individual ticks, Select all/Clear all, selection invalidation, reopened
-  dialog state and fixed action buttons in both commands and both themes.
+  dialog state, overlap tolerance persistence and fixed action buttons in both
+  commands and both themes.
 - `dotnet run --project tests/CE.Tools.CSharpSyntax.Tests -- .`: repository
   syntax, shared alias and modal-dialog owner checks.
 - CI repeats geometry and API checks on Windows. Interactive Civil 3D drawing

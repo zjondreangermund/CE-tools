@@ -72,5 +72,94 @@ namespace CETools.Civil3D
             return a.Elevation + (b.Elevation - a.Elevation) * (station - a.Station) / (b.Station - a.Station);
         }
         internal static bool Finite(double value) { return !double.IsNaN(value) && !double.IsInfinity(value); }
+
+        // Calibrated from three interior native profile-view points. Conversion
+        // remains valid outside an unsplit grid without relying on an API's
+        // out-of-bounds return values. Basis vectors include exaggeration/rotation.
+        internal sealed class Frame
+        {
+            private readonly double s0, e0, x0, y0, sx, sy, ex, ey, determinant;
+            internal Frame(double station, double elevation, double x, double y,
+                double stationStep, double stationX, double stationY,
+                double elevationStep, double elevationX, double elevationY)
+            {
+                s0 = station; e0 = elevation; x0 = x; y0 = y;
+                sx = (stationX - x) / stationStep; sy = (stationY - y) / stationStep;
+                ex = (elevationX - x) / elevationStep; ey = (elevationY - y) / elevationStep;
+                determinant = sx * ey - sy * ex;
+                if (!Finite(determinant) || Math.Abs(determinant) < 1e-12)
+                    throw new InvalidOperationException("Cannot calibrate the profile view coordinate system.");
+            }
+            internal double StationScale { get { return Math.Sqrt(sx * sx + sy * sy); } }
+            internal double ElevationScale { get { return Math.Sqrt(ex * ex + ey * ey); } }
+            internal Vertex FromXY(double x, double y)
+            {
+                return new Vertex(s0 + ((x - x0) * ey - (y - y0) * ex) / determinant,
+                    e0 + (sx * (y - y0) - sy * (x - x0)) / determinant);
+            }
+            internal double Length(Vertex a, Vertex b)
+            {
+                double dx = sx * (b.Station - a.Station) + ex * (b.Elevation - a.Elevation);
+                double dy = sy * (b.Station - a.Station) + ey * (b.Elevation - a.Elevation);
+                return Math.Sqrt(dx * dx + dy * dy);
+            }
+        }
+
+        internal static double OverlapLength(IList<Vertex> points, Frame frame,
+            double stationMin, double stationMax, double elevationMin, double elevationMax)
+        {
+            double length = 0;
+            for (int i = 1; i < points.Count; i++)
+            {
+                var a = points[i - 1]; var b = points[i]; double enter = 0, exit = 1;
+                if (ClipAxis(a.Station, b.Station - a.Station, stationMin, stationMax, ref enter, ref exit) &&
+                    ClipAxis(a.Elevation, b.Elevation - a.Elevation, elevationMin, elevationMax, ref enter, ref exit))
+                    length += frame.Length(a, b) * Math.Max(0, exit - enter);
+            }
+            return length;
+        }
+        private static bool ClipAxis(double start, double delta, double min, double max, ref double enter, ref double exit)
+        {
+            if (Math.Abs(delta) < 1e-12) return start >= min && start <= max;
+            double a = (min - start) / delta, b = (max - start) / delta;
+            enter = Math.Max(enter, Math.Min(a, b)); exit = Math.Min(exit, Math.Max(a, b));
+            return enter <= exit;
+        }
+
+        internal static List<Vertex> ClipStations(IList<Vertex> points, double min, double max)
+        {
+            var result = new List<Vertex>();
+            for (int i = 1; i < points.Count; i++)
+            {
+                var a = points[i - 1]; var b = points[i];
+                if (b.Station < min || a.Station > max) continue;
+                if (a.Station < min) a = new Vertex(min, Interpolate(a, b, min));
+                if (b.Station > max) b = new Vertex(max, Interpolate(a, b, max));
+                if (result.Count == 0 || Math.Abs(result[result.Count - 1].Station - a.Station) > Tolerance ||
+                    Math.Abs(result[result.Count - 1].Elevation - a.Elevation) > Tolerance) result.Add(a);
+                result.Add(b);
+            }
+            return result;
+        }
+
+        // Mixed CAD selections may contain labels, displayed parts and unrelated
+        // entities. Resolve explicit references only; never guess from text/shape.
+        internal static HashSet<T> ResolveParts<T>(IEnumerable<T> roots, Func<T, bool> eligible,
+            Func<T, IEnumerable<T>> references, out int ignored)
+        {
+            var result = new HashSet<T>(); ignored = 0;
+            foreach (T root in roots)
+            {
+                bool found = false; var visited = new HashSet<T>(); var pending = new Stack<T>(); pending.Push(root);
+                while (pending.Count > 0)
+                {
+                    T id = pending.Pop(); if (!visited.Add(id)) continue;
+                    if (eligible(id)) { result.Add(id); found = true; continue; }
+                    foreach (T link in references(id)) pending.Push(link);
+                }
+                if (!found) ignored++;
+            }
+            return result;
+        }
     }
 }
