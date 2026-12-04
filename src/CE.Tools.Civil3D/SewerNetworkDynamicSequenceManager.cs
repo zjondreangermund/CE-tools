@@ -945,7 +945,7 @@ namespace CETools.Civil3D
 
         public static void Queue()
         {
-            if (SewerStructureIntervalUpdateCommands.Editing) return;
+            if (SewerStructureIntervalUpdateCommands.Editing || PipeInvertCommands.Editing) return;
             _pending = true;
             _lastChangeUtc = DateTime.UtcNow;
             UniversalDynamicRefreshManager.Queue();

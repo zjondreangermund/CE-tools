@@ -1,0 +1,17 @@
+name: Pipe invert polylines
+on:
+  push:
+    paths: ['src/CE.Tools.Civil3D/*Invert*.cs', 'tests/CE.Tools.PipeInverts*/**', '.github/workflows/pipe-invert-polylines.yml']
+  pull_request:
+    paths: ['src/CE.Tools.Civil3D/*Invert*.cs', 'tests/CE.Tools.PipeInverts*/**', '.github/workflows/pipe-invert-polylines.yml']
+  workflow_dispatch:
+jobs:
+  geometry-and-api:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet run --project tests/CE.Tools.PipeInverts.Tests
+      - run: dotnet build tests/CE.Tools.PipeInverts.ApiCompile.Tests

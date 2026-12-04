@@ -1,0 +1,72 @@
+# Pipe invert polylines
+
+`CE_DRAWPIPEINVERTS` draws open lightweight polylines through the true pipe
+invert levels, evaluated at connected structure centres in each checked profile
+view. Contiguous selected runs join with vertical segments where structure
+connection inverts differ. Gaps and branch junctions form separate runs;
+branch junction drops are additional vertical polylines. Output layer is chosen
+or entered in the popup. Original network parts are unchanged.
+
+`CE_UPDATEPIPEINVERTS` updates the actual Civil 3D gravity network from selected
+target polylines, across multiple profile views. Both commands are in Production
+and the Final Sewer Production workflow under Existing Network Maintenance.
+
+1. Open the profile-view dropdown and tick individual views, Select all or Clear all.
+2. Choose the target layer filter, then pick multiple target polylines in the drawing.
+3. Pick multiple pipes and structures displayed in those views, or choose all
+   displayed parts in the scope dropdown.
+4. Set connected-structure inclusion, sump offset and rim movement in the popup.
+5. Review the proposed pipe elevations and counts, then Apply.
+
+Drawing pick buttons temporarily close the popup and restore all its settings
+after selection. Changing the checked view scope clears previous selections.
+No numeric, layer or scope inputs require command-line entry.
+
+## Geometry and structure behavior
+
+- Conversion uses the native profile-view station/elevation APIs, including
+  vertical exaggeration; drawing Y is never treated as a real elevation.
+- Pipe Z coordinates include half the pipe's inner height above its invert.
+  Endpoints with wall offsets are evaluated on the centre-to-centre target grade.
+- At a drop, each pipe samples the target segment on its own side of the structure.
+  Drawing direction and pipe start/end ordering do not change the result.
+- Pipe slopes follow the new target. Matching an arbitrary target cannot also
+  preserve the old slope. Pipe diameters, plan coordinates and connections are
+  retained; rules are not reapplied.
+- Included structure sumps follow the lowest updated connected invert minus the
+  requested offset (default zero). Rims retain their current elevations by
+  default. Optional rim movement applies the sump delta and disables automatic
+  rim surface adjustment on those structures.
+- Native labels read the changed model after regeneration. Static text is not
+  rewritten, and label styles/text sizes are not changed.
+- Conflicting targets for the same pipe, overlapping targets, uncovered selected
+  pipes, referenced parts, locked part layers and incompatible structure
+  constraints stop the update. All changes share one transaction and roll back
+  on failure. Endpoint and structure checks reject unintended changes to other
+  parts. The command does not queue a redesign from its own object writes.
+
+## Supported target scope
+
+Use open, straight-segment lightweight polylines entirely inside one checked,
+unsplit profile view. Multiple disjoint targets can belong to the same view.
+Targets may be drawn in either direction but cannot backtrack in station.
+Polyline bends or vertical drops inside a single pipe are rejected because a
+straight pipe cannot match them: put a structure at that location first.
+
+Split profile views, closed/curved polylines and crossing pipes without a
+station span require separate handling. A standalone vertical target does not
+define a pipe grade; use a connected target run for updating drops. If an
+unselected connected pipe prevents the requested sump elevation, include that
+pipe in the edit or lower the target. Civil 3D may impose additional catalogue
+geometry constraints, especially at wall-offset connections.
+
+## Validation
+
+- `dotnet run --project tests/CE.Tools.PipeInverts.Tests`: 20 geometry checks.
+- `dotnet build tests/CE.Tools.PipeInverts.ApiCompile.Tests`: Civil 3D 2024
+  API compile check, including the popup controls.
+- `dotnet run --project tests/CE.Tools.CSharpSyntax.Tests -- .`: repository
+  syntax, shared alias and modal-dialog owner checks.
+- CI repeats geometry and API checks on Windows. Interactive Civil 3D drawing
+  validation remains required, including undo, two-view matching, different
+  vertical exaggerations, branch junctions, rim controls and catalogue resizing.
