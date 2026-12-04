@@ -13,8 +13,9 @@ internal static class Program
         Application.SetCompatibleTextRenderingDefault(false);
         foreach (bool update in new[] { false, true })
             foreach (string theme in new[] { "Dark", "Light" })
-                foreach (float scale in new[] { 1f, 1.5f }) TestPicker(update, theme, scale);
-        Console.WriteLine($"Pipe invert Windows UI: {checks} checks passed (draw/update, light/dark, normal/scaled).");
+                foreach (float scale in new[] { 1f, 1.5f })
+                { TestPicker(update, theme, scale); if (!update) TestPicker(false, theme, scale, true); }
+        Console.WriteLine($"Pipe invert Windows UI: {checks} checks passed (draw/update/separate segments, light/dark, normal/scaled).");
         return 0;
     }
     private static void Check(bool condition, string message)
@@ -26,10 +27,11 @@ internal static class Program
     {
         return owner.Controls.Find(name, true).OfType<T>().Single();
     }
-    private static void TestPicker(bool update, string theme, float scale)
+    private static void TestPicker(bool update, string theme, float scale, bool separateSegments = false)
     {
         CeThemeStore.Theme = theme;
-        var state = new PipeInvertOptions { Layer = update ? "<All layers>" : "CE-SEWER-INVERT" };
+        var state = new PipeInvertOptions { SeparateSegments = separateSegments,
+            Layer = separateSegments ? "CE-PIPE-INVERT-PROFILE" : update ? "<All layers>" : "CE-SEWER-INVERT" };
         var choices = Enumerable.Range(1, 32).Select(n => new PipeInvertViewChoice {
             Id = new ObjectId(n), Name = "P-" + n + " Profile view " + n }).ToList();
         state.Views.Add(choices[0].Id);
@@ -41,6 +43,7 @@ internal static class Program
         {
             try
             {
+                if (separateSegments) Check(form.Text == "CE Tools - Pipe Invert Profile", "New command must use the shared popup with its own title.");
                 var toggle = Find<Button>(form, "ProfileViewsToggle");
                 var panel = Find<Panel>(form, "ProfileViewsPanel");
                 var list = Find<CheckedListBox>(form, "ProfileViewsList");

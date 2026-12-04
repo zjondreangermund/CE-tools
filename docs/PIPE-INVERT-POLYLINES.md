@@ -1,3 +1,18 @@
+# Supplied pipe invert profile command
+
+`CE_PIPEINVERTPROFILE` uses the same CE Tools light/dark popup, profile-view
+checkboxes, scope selection, layer dropdown and mixed-object picking as the
+existing invert tools. It preserves the uploaded command's output: individual
+green pipe invert segments and red vertical drop connectors at structure
+centres. The default layer is `CE-PIPE-INVERT-PROFILE`; layer and scope are
+remembered for the next invocation. Native network objects are read only.
+The supplied original is preserved in the update ZIP under UPLOADED-REVISIONS
+and is not compiled a second time. The command is registered in Production
+and Final Sewer Production / Existing Network Maintenance.
+
+The updated source kit is `downloads/CE-Tools-Production-Sewer-Refresh-Menu-UPDATED.zip`.
+Apply its updater to the complete repository, rebuild/install and restart Civil 3D.
+
 # Pipe invert polylines
 
 `CE_DRAWPIPEINVERTS` draws open lightweight polylines through the true pipe

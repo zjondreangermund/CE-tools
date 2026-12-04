@@ -20,6 +20,7 @@ namespace CETools.Civil3D
         internal readonly HashSet<ObjectId> Parts = new HashSet<ObjectId>();
         internal readonly HashSet<ObjectId> Targets = new HashSet<ObjectId>();
         internal bool AllParts, ConnectedStructures = true, MoveRims;
+        internal bool SeparateSegments;
         internal decimal SumpOffset;
         internal decimal ViewOverlapTolerance = 5.000m;
         internal string Layer = "CE-SEWER-INVERT";
@@ -47,7 +48,8 @@ namespace CETools.Civil3D
             IList<string> layers, bool updating)
         {
             options = state; update = updating; choices = viewChoices;
-            Text = update ? "CE Tools - Update Pipe Inverts" : "CE Tools - Draw Pipe Invert Polylines";
+            Text = update ? "CE Tools - Update Pipe Inverts" : options.SeparateSegments
+                ? "CE Tools - Pipe Invert Profile" : "CE Tools - Draw Pipe Invert Polylines";
             Font = new System.Drawing.Font("Segoe UI", 10);
             AutoScaleMode = AutoScaleMode.Dpi;
             Width = 750; Height = update ? 650 : 460;
@@ -60,7 +62,8 @@ namespace CETools.Civil3D
             Controls.Add(root);
             Add(root, "", new Label { Text = update
                 ? "Choose views, pick targets, then pick pipes and structures. Review changes before Apply."
-                : "Draw true pipe inverts through structure centres, with vertical segments at drops.",
+                : options.SeparateSegments ? "Draw separate green pipe invert segments and red vertical drops at structure centres."
+                    : "Draw true pipe inverts through structure centres, with vertical segments at drops.",
                 AutoSize = true, MaximumSize = new Size(475, 0) });
             views = new Button { Name = "ProfileViewsToggle", Height = 34,
                 TextAlign = ContentAlignment.MiddleLeft, AccessibleName = "Profile views" };

@@ -6,6 +6,7 @@
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" />
     <Reference Include="System.Windows.Forms" /><Reference Include="System.Drawing" />
     <Compile Include="../../src/CE.Tools.Civil3D/PipeInvertCommands.cs" />
+    <Compile Include="../../src/CE.Tools.Civil3D/PipeInvertProfilePolylineCommands.cs" />
     <Compile Include="../../src/CE.Tools.Civil3D/PipeInvertDialog.cs" />
     <Compile Include="../../src/CE.Tools.Civil3D/InvertProfileGeometry.cs" />
     <Compile Include="../../src/CE.Tools.Civil3D/SewerPipeConnections.cs" />
