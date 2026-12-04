@@ -11,7 +11,9 @@ or entered in the popup. Original network parts are unchanged.
 target polylines, across multiple profile views. Both commands are in Production
 and the Final Sewer Production workflow under Existing Network Maintenance.
 
-1. Open the profile-view dropdown and tick individual views, Select all or Clear all.
+1. Expand the profile-view checklist and tick individual views, Select all or Clear all.
+   It opens inside the same popup so Civil 3D modal ownership cannot hide a
+   separate floating menu. Use Done or the header again to collapse the list.
 2. Choose the target layer filter, then pick multiple target polylines in the drawing.
 3. Pick multiple pipes and structures displayed in those views, or choose all
    displayed parts in the scope dropdown.
@@ -21,6 +23,7 @@ and the Final Sewer Production workflow under Existing Network Maintenance.
 Drawing pick buttons temporarily close the popup and restore all its settings
 after selection. Changing the checked view scope clears previous selections.
 No numeric, layer or scope inputs require command-line entry.
+Apply/Draw and Cancel remain pinned below the scrolling settings.
 
 ## Geometry and structure behavior
 
@@ -65,6 +68,10 @@ geometry constraints, especially at wall-offset connections.
 - `dotnet run --project tests/CE.Tools.PipeInverts.Tests`: 20 geometry checks.
 - `dotnet build tests/CE.Tools.PipeInverts.ApiCompile.Tests`: Civil 3D 2024
   API compile check, including the popup controls.
+- `dotnet run --project tests/CE.Tools.PipeInverts.Ui.Tests` (Windows): exercises
+  the actual dialog and theme with CAD identity doubles; checks expansion,
+  individual ticks, Select all/Clear all, selection invalidation, reopened
+  dialog state and fixed action buttons in both commands and both themes.
 - `dotnet run --project tests/CE.Tools.CSharpSyntax.Tests -- .`: repository
   syntax, shared alias and modal-dialog owner checks.
 - CI repeats geometry and API checks on Windows. Interactive Civil 3D drawing
