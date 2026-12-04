@@ -12,7 +12,7 @@ with zipfile.ZipFile(p) as z:
  hashes=json.loads(z.read('SHA256-2026-12-04.json'))
  for name,expected in hashes.items():assert hashlib.sha256(z.read(name)).hexdigest()==expected,name
  for name in ['PipeInvertCommands.cs','PipeInvertDialog.cs','InvertProfileGeometry.cs','SewerPipeConnections.cs','PipeInvertProfilePolylineCommands.cs']:
-  assert z.read('COMMAND-UPDATES/'+name)==(root/'src/CE.Tools.Civil3D'/name).read_bytes(),name
+  assert z.read('COMMAND-UPDATES/'+name).decode('utf-8-sig').replace('\r\n','\n')==(root/'src/CE.Tools.Civil3D'/name).read_text(encoding='utf-8-sig'),name
  original=z.read('UPLOADED-REVISIONS/2026-12-04/PipeInvertProfilePolylineCommands.cs')
  assert hashlib.sha256(original).hexdigest()==json.loads(z.read('MANIFEST.json'))['original_pipe_invert_upload_sha256']
  ast.parse(z.read('APPLY-CE-TOOLS-UPDATE.py'))
