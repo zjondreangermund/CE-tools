@@ -16,10 +16,10 @@ and the Final Sewer Production workflow under Existing Network Maintenance.
    separate floating menu. Use Done or the header again to collapse the list.
 2. Choose the target layer filter and View border tolerance (default 5.000
    plotted drawing units), then pick multiple target polylines in the drawing.
-3. Pick multiple pipes, structures or their native plan/profile labels. Selecting
-   a checked profile view includes its displayed network parts. Other selected
-   objects are skipped without an interrupting popup; counts appear in the CAD
-   command history. The scope dropdown can also include all displayed parts.
+3. Pick multiple pipes, structures or their native plan/profile labels. Other
+   selected objects (including profile-view frames) are skipped without an
+   interrupting popup; counts appear in the CAD command history. Use the scope
+   dropdown to explicitly include all displayed parts when needed.
 4. Set connected-structure inclusion, sump offset and rim movement in the popup.
 5. Review the proposed pipe elevations and counts, then Apply.
 

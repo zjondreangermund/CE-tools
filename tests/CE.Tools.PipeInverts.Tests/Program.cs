@@ -70,7 +70,7 @@ Equal(G.ClipStations(outsideDrop, 0, 60)[0].Station, 0);
 // unchecked-view parts and cyclic references. Only unique eligible parts survive.
 var refs = new Dictionary<int, int[]> {
     [10] = new[] { 11 }, [11] = new[] { 1 }, [12] = new[] { 1, 2 },
-    [20] = new[] { 1, 2, 3 }, [30] = new[] { 31 }, [31] = new[] { 30 }
+    [20] = Array.Empty<int>(), [30] = new[] { 31 }, [31] = new[] { 30 }
 };
 IEnumerable<int> Links(int id) => refs.TryGetValue(id, out var links) ? links : Array.Empty<int>();
 var recognized = G.ResolveParts(new[] { 10, 12, -1, 3, 30 }, id => id == 1 || id == 2, Links, out int ignored);
@@ -78,6 +78,6 @@ Equal(recognized.Count, 2); Equal(ignored, 3);
 if (!recognized.SetEquals(new[] { 1, 2 })) throw new Exception("Incorrect resolved model parts");
 Equal(G.ResolveParts(new[] { 1, 10, 11 }, id => id == 1, Links, out ignored).Count, 1);
 Equal(ignored, 0);
-Equal(G.ResolveParts(new[] { 20 }, id => id == 1 || id == 2, Links, out ignored).Count, 2);
-Equal(ignored, 0);
+Equal(G.ResolveParts(new[] { 20 }, id => id == 1 || id == 2, Links, out ignored).Count, 0);
+Equal(ignored, 1);
 Console.WriteLine($"Pipe invert geometry: {passed} checks passed.");

@@ -86,7 +86,7 @@ namespace CETools.Civil3D
             bool targets = options.SelectionRequest == "Targets";
             var result = doc.Editor.GetSelection(new PromptSelectionOptions {
                 MessageForAdding = targets ? "\nSelect target polylines (other objects are ignored): "
-                    : "\nSelect pipes, structures, their labels, or checked profile views (other objects are ignored): ",
+                    : "\nSelect pipes, structures or their labels (other objects are ignored): ",
                 AllowDuplicates = false, RejectObjectsFromNonCurrentSpace = true
             });
             if (result.Status != PromptStatus.OK || result.Value == null) return;
@@ -111,7 +111,7 @@ namespace CETools.Civil3D
                     var requested = new HashSet<ObjectId>(result.Value.GetObjectIds());
                     accepted = InvertProfileGeometry.ResolveParts(requested,
                         id => parts.TryGetValue(id, out var part) && !part.IsReferenceObject && DisplayedIn(part, options.Views),
-                        id => SelectionReferences(id, tr, options, parts, requested), out ignored);
+                        id => SelectionReferences(id, tr), out ignored);
                 }
             }
             destination.Clear(); destination.UnionWith(accepted);
@@ -119,16 +119,15 @@ namespace CETools.Civil3D
                 accepted.Count, targets ? "target polylines" : "unique pipes/structures", ignored);
         }
 
-        private static IEnumerable<ObjectId> SelectionReferences(ObjectId id, Transaction tr,
-            PipeInvertOptions options, IDictionary<ObjectId, Part> parts, ISet<ObjectId> requested)
+        private static IEnumerable<ObjectId> SelectionReferences(ObjectId id, Transaction tr)
         {
             if (id.IsNull || id.IsErased || !id.IsValid) return new ObjectId[0];
             Autodesk.AutoCAD.DatabaseServices.DBObject obj;
             try { obj = tr.GetObject(id, OpenMode.ForRead, false); }
             catch (Autodesk.AutoCAD.Runtime.Exception) { return new ObjectId[0]; }
-            if (obj is ProfileView)
-                return requested.Contains(id) && options.Views.Contains(id) ? parts.Values.Where(p => DisplayedIn(p, new[] { id }))
-                    .Select(p => p.ObjectId).ToArray() : new ObjectId[0];
+            // Crossing a profile grid frame must not silently select its entire
+            // network. The popup's All parts scope is the explicit bulk action.
+            if (obj is ProfileView) return new ObjectId[0];
             if (obj is ProfileViewPart profilePart) return new[] { profilePart.ModelPartId };
             if (!(obj is Autodesk.Civil.DatabaseServices.Entity)) return new ObjectId[0];
             // Native plan/profile and spanning labels expose their actual model or
