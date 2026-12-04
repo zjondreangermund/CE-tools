@@ -21,6 +21,7 @@ namespace CETools.Civil3D
         internal readonly HashSet<ObjectId> Targets = new HashSet<ObjectId>();
         internal bool AllParts, ConnectedStructures = true, MoveRims;
         internal decimal SumpOffset;
+        internal decimal ViewOverlapTolerance = 5.000m;
         internal string Layer = "CE-SEWER-INVERT";
         internal string SelectionRequest;
     }
@@ -34,6 +35,7 @@ namespace CETools.Civil3D
         private readonly ComboBox scope, layer;
         private readonly CheckBox connected, rims;
         private readonly NumericUpDown offset;
+        private readonly NumericUpDown overlapTolerance;
         private readonly Button views;
         private readonly IList<PipeInvertViewChoice> choices;
         private TableLayoutPanel viewSelector;
@@ -81,6 +83,11 @@ namespace CETools.Civil3D
             Add(root, update ? "Target layer filter" : "Output polyline layer", layer);
             if (update)
             {
+                overlapTolerance = new NumericUpDown { Name = "ViewOverlapTolerance", Minimum = 0,
+                    Maximum = 100000, DecimalPlaces = 3, Increment = 1, Value = options.ViewOverlapTolerance };
+                Add(root, "View border tolerance", overlapTolerance);
+                Add(root, "", new Label { Text = "Drawing units around the plotted grid. Target ends may extend beyond the view; this margin also accepts targets just above/below it.",
+                    AutoSize = true, MaximumSize = new Size(460, 0) });
                 connected = new CheckBox { Text = "Include structures connected to selected pipes", Checked = options.ConnectedStructures, AutoSize = true };
                 Add(root, "Structure inverts", connected);
                 offset = new NumericUpDown { Minimum = 0, Maximum = 100, DecimalPlaces = 3,
@@ -148,6 +155,7 @@ namespace CETools.Civil3D
             if (!update) return;
             options.ConnectedStructures = connected.Checked; options.MoveRims = rims.Checked;
             options.SumpOffset = offset.Value;
+            options.ViewOverlapTolerance = overlapTolerance.Value;
         }
         private void ViewCaption()
         {

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Collections;
+using System.Reflection;
 using System.Linq;
 using System.Windows.Forms;
 using Autodesk.AutoCAD.ApplicationServices;
@@ -83,32 +85,70 @@ namespace CETools.Civil3D
         {
             bool targets = options.SelectionRequest == "Targets";
             var result = doc.Editor.GetSelection(new PromptSelectionOptions {
-                MessageForAdding = targets ? "\nSelect target invert polylines in the checked profile views: "
-                    : "\nSelect multiple pipes and structures displayed in the checked profile views: ",
+                MessageForAdding = targets ? "\nSelect target polylines (other objects are ignored): "
+                    : "\nSelect pipes, structures, their labels, or checked profile views (other objects are ignored): ",
                 AllowDuplicates = false, RejectObjectsFromNonCurrentSpace = true
-            }, targets ? new SelectionFilter(new[] { new TypedValue(0, "LWPOLYLINE") }) : null);
+            });
             if (result.Status != PromptStatus.OK || result.Value == null) return;
             var destination = targets ? options.Targets : options.Parts;
-            var accepted = new HashSet<ObjectId>();
+            var accepted = new HashSet<ObjectId>(); int ignored = 0;
             using (var tr = doc.Database.TransactionManager.StartTransaction())
-                foreach (ObjectId id in result.Value.GetObjectIds())
+            {
+                if (targets)
                 {
-                    var obj = tr.GetObject(id, OpenMode.ForRead, false);
-                    if (targets)
+                    foreach (ObjectId id in result.Value.GetObjectIds())
                     {
-                        var line = obj as Polyline;
-                        if (line != null && (options.Layer == "<All layers>" || line.Layer == options.Layer)) accepted.Add(id);
-                        continue;
+                        var line = tr.GetObject(id, OpenMode.ForRead, false) as Polyline;
+                        if (line != null && !line.Closed && line.NumberOfVertices >= 2 && Math.Abs(line.Normal.Z - 1) <= Tol &&
+                            Enumerable.Range(0, line.NumberOfVertices).All(i => Math.Abs(line.GetBulgeAt(i)) <= Tol) &&
+                            (options.Layer == "<All layers>" || line.Layer == options.Layer)) accepted.Add(id);
+                        else ignored++;
                     }
-                    var profilePart = obj as ProfileViewPart;
-                    var part = (profilePart == null ? obj : tr.GetObject(profilePart.ModelPartId, OpenMode.ForRead, false)) as Part;
-                    if ((part is Pipe || part is Structure) && !part.IsReferenceObject && DisplayedIn(part, options.Views))
-                        accepted.Add(part.ObjectId);
                 }
+                else
+                {
+                    var parts = ReadParts(tr);
+                    var requested = new HashSet<ObjectId>(result.Value.GetObjectIds());
+                    accepted = InvertProfileGeometry.ResolveParts(requested,
+                        id => parts.TryGetValue(id, out var part) && !part.IsReferenceObject && DisplayedIn(part, options.Views),
+                        id => SelectionReferences(id, tr, options, parts, requested), out ignored);
+                }
+            }
             destination.Clear(); destination.UnionWith(accepted);
-            if (accepted.Count < result.Value.Count)
-                CeMessageDialog.Show("Pipe invert selection", (result.Value.Count - accepted.Count) +
-                    " selected objects were outside the chosen scope or were not compatible gravity parts/polylines.");
+            doc.Editor.WriteMessage("\nRecognized {0} {1}; skipped {2} unrelated/out-of-scope selection(s).",
+                accepted.Count, targets ? "target polylines" : "unique pipes/structures", ignored);
+        }
+
+        private static IEnumerable<ObjectId> SelectionReferences(ObjectId id, Transaction tr,
+            PipeInvertOptions options, IDictionary<ObjectId, Part> parts, ISet<ObjectId> requested)
+        {
+            if (id.IsNull || id.IsErased || !id.IsValid) return new ObjectId[0];
+            Autodesk.AutoCAD.DatabaseServices.DBObject obj;
+            try { obj = tr.GetObject(id, OpenMode.ForRead, false); }
+            catch (Autodesk.AutoCAD.Runtime.Exception) { return new ObjectId[0]; }
+            if (obj is ProfileView)
+                return requested.Contains(id) && options.Views.Contains(id) ? parts.Values.Where(p => DisplayedIn(p, new[] { id }))
+                    .Select(p => p.ObjectId).ToArray() : new ObjectId[0];
+            if (obj is ProfileViewPart profilePart) return new[] { profilePart.ModelPartId };
+            if (!(obj is Autodesk.Civil.DatabaseServices.Entity)) return new ObjectId[0];
+            // Native plan/profile and spanning labels expose their actual model or
+            // displayed part references. Resolve them without inferring from text.
+            var links = new List<ObjectId>();
+            foreach (string name in new[] { "FeatureId", "ProfileViewPartId", "AnchorProfileViewPartId",
+                "ProfileViewPartIds", "ProfileViewPipeIds", "ProfileViewStructureIds" })
+            {
+                PropertyInfo property = obj.GetType().GetProperty(name, BindingFlags.Public | BindingFlags.Instance);
+                if (property == null || property.GetIndexParameters().Length != 0) continue;
+                try
+                {
+                    object value = property.GetValue(obj, null);
+                    if (value is ObjectId link) links.Add(link);
+                    else if (value is IEnumerable collection)
+                        foreach (object item in collection) if (item is ObjectId child) links.Add(child);
+                }
+                catch (TargetInvocationException) { }
+            }
+            return links.Where(link => !link.IsNull && link.IsValid && !link.IsErased).Distinct().ToArray();
         }
 
         private static List<ObjectId> ModelIds(Database db, Transaction tr)
@@ -247,10 +287,27 @@ namespace CETools.Civil3D
         {
             internal ObjectId View;
             internal List<InvertProfileGeometry.Vertex> Points;
+            internal double Overlap;
+            internal int EligibleParts;
         }
-        private static List<Target> ReadTargets(Transaction tr, PipeInvertOptions options)
+        private static InvertProfileGeometry.Frame ViewFrame(ProfileView view)
+        {
+            if (view.SplitProfileView) throw new InvalidOperationException("Use an unsplit profile view for invert updates.");
+            double ds = (view.StationEnd - view.StationStart) / 2;
+            double de = (view.ElevationMax - view.ElevationMin) / 2;
+            if (ds <= Tol || de <= Tol) throw new InvalidOperationException("Profile view " + view.Name + " has no usable grid range.");
+            double station = view.StationStart + ds / 2, elevation = view.ElevationMin + de / 2;
+            var origin = ProfilePoint(view, station, elevation);
+            var stationPoint = ProfilePoint(view, station + ds, elevation);
+            var elevationPoint = ProfilePoint(view, station, elevation + de);
+            return new InvertProfileGeometry.Frame(station, elevation, origin.X, origin.Y,
+                ds, stationPoint.X, stationPoint.Y, de, elevationPoint.X, elevationPoint.Y);
+        }
+        private static List<Target> ReadTargets(Transaction tr, PipeInvertOptions options, IList<Part> selected)
         {
             var targets = new List<Target>();
+            var views = options.Views.Select(id => (ProfileView)tr.GetObject(id, OpenMode.ForRead)).ToList();
+            var frames = views.ToDictionary(v => v.ObjectId, ViewFrame);
             foreach (ObjectId id in options.Targets)
             {
                 var line = tr.GetObject(id, OpenMode.ForRead) as Polyline;
@@ -258,25 +315,59 @@ namespace CETools.Civil3D
                     throw new InvalidOperationException("Targets must be open, planar lightweight polylines.");
                 if (options.Layer != "<All layers>" && line.Layer != options.Layer)
                     throw new InvalidOperationException("A selected target does not match the chosen layer filter. Reselect targets.");
+                if (Enumerable.Range(0, line.NumberOfVertices).Any(i => Math.Abs(line.GetBulgeAt(i)) > Tol))
+                    throw new InvalidOperationException("Targets must use straight segments; arcs are unsupported.");
                 var matches = new List<Target>();
-                foreach (ObjectId viewId in options.Views)
+                foreach (var view in views)
                 {
-                    var view = (ProfileView)tr.GetObject(viewId, OpenMode.ForRead);
-                    var vertices = new List<InvertProfileGeometry.Vertex>();
-                    for (int i = 0; i < line.NumberOfVertices; i++)
+                    var frame = frames[view.ObjectId];
+                    var vertices = Enumerable.Range(0, line.NumberOfVertices).Select(i => {
+                        var p = line.GetPoint3dAt(i); return frame.FromXY(p.X, p.Y);
+                    }).ToList();
+                    double stationMargin = (double)options.ViewOverlapTolerance / frame.StationScale;
+                    double elevationMargin = (double)options.ViewOverlapTolerance / frame.ElevationScale;
+                    double paddedOverlap = InvertProfileGeometry.OverlapLength(vertices, frame,
+                        view.StationStart - stationMargin, view.StationEnd + stationMargin,
+                        view.ElevationMin - elevationMargin, view.ElevationMax + elevationMargin);
+                    if (paddedOverlap <= Tol) continue;
+                    List<InvertProfileGeometry.Vertex> points;
+                    try { points = InvertProfileGeometry.Normalize(vertices); }
+                    catch (InvalidOperationException) { continue; }
+                    var overlappingSpan = InvertProfileGeometry.ClipStations(points,
+                        view.StationStart - stationMargin, view.StationEnd + stationMargin);
+                    if (overlappingSpan.Count < 2) continue;
+                    var alignment = (Alignment)tr.GetObject(view.AlignmentId, OpenMode.ForRead);
+                    int eligible = 0;
+                    foreach (var part in selected.Where(p => DisplayedIn(p, new[] { view.ObjectId })))
                     {
-                        if (Math.Abs(line.GetBulgeAt(i)) > Tol) throw new InvalidOperationException("Targets must use straight segments; arcs are unsupported.");
-                        Point3d p = line.GetPoint3dAt(i); double station = 0, elevation = 0;
-                        if (!view.FindStationAndElevationAtXY(p.X, p.Y, ref station, ref elevation)) break;
-                        vertices.Add(new InvertProfileGeometry.Vertex(station, elevation));
+                        if (part is Pipe pipe)
+                        {
+                            var a = pipe.StartStructureId.IsNull ? pipe.StartPoint : ((Structure)tr.GetObject(pipe.StartStructureId, OpenMode.ForRead)).Position;
+                            var b = pipe.EndStructureId.IsNull ? pipe.EndPoint : ((Structure)tr.GetObject(pipe.EndStructureId, OpenMode.ForRead)).Position;
+                            if (InvertProfileGeometry.Covers(points, Station(alignment, a), Station(alignment, b))) eligible++;
+                        }
+                        else if (part is Structure structure)
+                        {
+                            double station = Station(alignment, structure.Position);
+                            if (InvertProfileGeometry.Covers(points, station, station)) eligible++;
+                        }
                     }
-                    if (vertices.Count == line.NumberOfVertices)
-                        matches.Add(new Target { View = viewId, Points = InvertProfileGeometry.Normalize(vertices) });
+                    if (eligible == 0) continue;
+                    matches.Add(new Target { View = view.ObjectId, Points = points, EligibleParts = eligible,
+                        Overlap = InvertProfileGeometry.OverlapLength(overlappingSpan, frame,
+                            view.StationStart, view.StationEnd, view.ElevationMin, view.ElevationMax) });
                 }
-                if (matches.Count != 1) throw new InvalidOperationException("Polyline " + id.Handle +
-                    " must lie wholly inside exactly one checked profile view. Check overlapping view extents.");
-                targets.Add(matches[0]);
+                if (matches.Count == 0) continue; // unrelated mixed-selection polyline
+                // Borders may overlap. Prefer the greatest actual grid intersection,
+                // then selected-part coverage. Keep true ties for the existing
+                // per-pipe conflict check, never guess differing invert elevations.
+                double best = matches.Max(t => t.Overlap);
+                matches = matches.Where(t => best - t.Overlap <= Tol).ToList();
+                int mostParts = matches.Max(t => t.EligibleParts);
+                targets.AddRange(matches.Where(t => t.EligibleParts == mostParts));
             }
+            if (targets.Count == 0) throw new InvalidOperationException(
+                "No compatible target overlaps the selected parts' profile views. Increase View border tolerance for targets outside the grid, and check target station order.");
             return targets;
         }
 
@@ -294,7 +385,7 @@ namespace CETools.Civil3D
         private static void Update(Document doc, Transaction tr, PipeInvertOptions options,
             IDictionary<ObjectId, Part> parts, IList<Part> selected)
         {
-            var targets = ReadTargets(tr, options);
+            var targets = ReadTargets(tr, options, selected);
             var changes = new Dictionary<ObjectId, PipeChange>();
             foreach (Pipe pipe in selected.OfType<Pipe>())
                 foreach (ObjectId viewId in options.Views.Where(v => DisplayedIn(pipe, new[] { v })))
@@ -302,8 +393,10 @@ namespace CETools.Civil3D
                     var span = ReadSpan(pipe, (ProfileView)tr.GetObject(viewId, OpenMode.ForRead), tr);
                     var matching = targets.Where(t => t.View == viewId && InvertProfileGeometry.Covers(t.Points, span.A, span.B)).ToList();
                     if (matching.Count == 0) continue; // another checked view may own this run
-                    if (matching.Count > 1) throw new InvalidOperationException("Overlapping targets cover pipe " + pipe.Name + ". Select one target for that span.");
-                    var fit = InvertProfileGeometry.FitPipe(matching[0].Points, span.A, span.B);
+                    var fits = matching.Select(t => InvertProfileGeometry.FitPipe(t.Points, span.A, span.B)).ToList();
+                    var fit = fits[0];
+                    if (fits.Any(f => Math.Abs(f.Item1 - fit.Item1) > Tol || Math.Abs(f.Item2 - fit.Item2) > Tol))
+                        throw new InvalidOperationException("Selected targets give different inverts for pipe " + pipe.Name + ". Select its intended target only.");
                     var a = new InvertProfileGeometry.Vertex(span.A, fit.Item1); var b = new InvertProfileGeometry.Vertex(span.B, fit.Item2);
                     var change = new PipeChange { Span = span, A = fit.Item1, B = fit.Item2,
                         Start = new Point3d(span.OriginalStart.X, span.OriginalStart.Y, InvertProfileGeometry.Interpolate(a, b, span.EndpointA) + span.Radius),
