@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Extend the existing source update kit, preserving its previous payloads."""
-import argparse, ast, hashlib, json, pathlib, subprocess, zipfile
+import argparse, ast, hashlib, json, pathlib, re, subprocess, zipfile
 p=argparse.ArgumentParser();p.add_argument('base_zip',type=pathlib.Path);p.add_argument('original_upload',type=pathlib.Path);p.add_argument('output',type=pathlib.Path);a=p.parse_args()
 repo=pathlib.Path(__file__).resolve().parents[1];source=repo/'src/CE.Tools.Civil3D'
 with zipfile.ZipFile(a.base_zip) as z:
@@ -12,26 +12,33 @@ for name in new_names:files['COMMAND-UPDATES/'+name]=(source/name).read_bytes()
 files['COMMAND-UPDATES/PaperSpaceMediaFitCommands.cs']=(source/'PaperSpaceMediaFitCommands.cs').read_bytes()
 # Preserve the kit's custom first six sewer steps while adding the three invert tools.
 key='COMMAND-UPDATES/FinalSewerProductionCommands.cs';text=files[key].decode('utf-8-sig')
+text=''.join(line for line in text.splitlines(keepends=True) if '"CE_DRAWPIPEINVERTS"' not in line)
 for line in (source/'FinalSewerProductionCommands.cs').read_text().splitlines():
- if any('"'+cmd+'"' in line for cmd in ['CE_PIPEINVERTPROFILE','CE_DRAWPIPEINVERTS','CE_UPDATEPIPEINVERTS']):
+ if any('"'+cmd+'"' in line for cmd in ['CE_PIPEINVERTPROFILE','CE_UPDATEPIPEINVERTS']):
   cmd=line.split('", "')[1]
   if '"'+cmd+'"' not in text:
    marker='                new DisciplineWorkflowAction("CE-Update Existing Sewer Structure Intervals"'
    if marker not in text:raise RuntimeError('Sewer menu anchor missing')
    text=text.replace(marker,line+'\n'+marker,1)
+  else:
+   text=''.join(line+'\n' if ('new DisciplineWorkflowAction(' in old and '"'+cmd+'"' in old) else old for old in text.splitlines(keepends=True))
 files[key]=text.encode()
 for name in ['SewerNetworkDynamicSequenceManager.cs','UniversalDynamicRefreshCommands.cs']:
  key='COMMAND-UPDATES/'+name;text=files[key].decode('utf-8-sig')
  text=text.replace('if (SewerStructureIntervalUpdateCommands.Editing) return;','if (SewerStructureIntervalUpdateCommands.Editing || PipeInvertCommands.Editing) return;')
  files[key]=text.encode()
 key='APPLY-CE-TOOLS-UPDATE.py';text=files[key].decode('utf-8-sig')
+# Replace the prior generated integration block instead of stacking old menus.
+text=re.sub(r'    # Integrate invert tools without replacing the full ribbon owner\.\n.*?(?=    update\(path, text\)\n\n    path = root /)', '', text, flags=re.S)
+text=''.join(line for line in text.splitlines(keepends=True) if not (line.lstrip().startswith('command_files +=') and 'PipeInvert' in line))
 marker="    for filename in command_files:\n        supplied = payload / filename"
 if marker not in text:raise RuntimeError('Payload installation anchor missing')
 text=text.replace(marker,'    command_files += '+repr(tuple(new_names))+'\n'+marker,1)
 # Targeted ribbon insertion keeps newer/full PluginEntry source intact.
 marker="    update(path, text)\n\n    path = root / 'scripts' / 'Validate-RefreshAll.py'"
-lines=[line for line in (source/'PluginEntry.cs').read_text().splitlines() if 'Cmd(' in line and any('"'+c+' "' in line for c in ['CE_PIPEINVERTPROFILE','CE_DRAWPIPEINVERTS','CE_UPDATEPIPEINVERTS'])]
+lines=[line for line in (source/'PluginEntry.cs').read_text().splitlines() if 'Cmd(' in line and any('"'+c+' "' in line for c in ['CE_PIPEINVERTPROFILE','CE_UPDATEPIPEINVERTS'])]
 block='''    # Integrate invert tools without replacing the full ribbon owner.
+    text = ''.join(line for line in text.splitlines(keepends=True) if '"CE_DRAWPIPEINVERTS "' not in line)
     for command_line in REPLACEMENT_LINES:
         command = command_line.split(', ')[1]
         if command in text: continue
@@ -52,10 +59,10 @@ by default. The command uses the shared CE Tools light/dark popup, DPI-aware
 layout, checked profile-view selector (Select all/Clear all/Done), part scope,
 layer dropdown and drawing-pick buttons. Mixed pipe/structure/label selections
 are recognized; unrelated objects are ignored. Layer and scope are remembered
-for the next use. Existing CE_DRAWPIPEINVERTS and CE_UPDATEPIPEINVERTS remain.
+for the next use. CE_UPDATEPIPEINVERTS remains. CE_DRAWPIPEINVERTS is removed.
 
-The supplied file's behavior is integrated with the shared calculations and
-selection UI instead of compiling a second fixed-layout dialog. Its exact
+The supplied file's drawing algorithm is used directly; only settings and
+selection use the shared themed popup. Its exact
 original bytes remain under UPLOADED-REVISIONS for reference only.
 
 This is a SOURCE UPDATE KIT, not a compiled DLL or installer. Apply it to the
@@ -80,6 +87,7 @@ for record in updates.values():
  key='COMMAND-UPDATES/'+pathlib.PurePosixPath(record['target']).name
  if key in files:record['sha256']=hashlib.sha256(files[key]).hexdigest()
 manifest['command_updates']=list(updates.values());files['MANIFEST.json']=(json.dumps(manifest,indent=2)+'\n').encode()
+files.pop('SHA256-2026-12-04.json',None)
 files['SHA256-2026-12-04.json']=(json.dumps({name:hashlib.sha256(data).hexdigest() for name,data in sorted(files.items())},indent=2)+'\n').encode()
 a.output.parent.mkdir(parents=True,exist_ok=True)
 with zipfile.ZipFile(a.output,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=9) as z:
