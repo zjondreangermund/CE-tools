@@ -15,12 +15,10 @@ Apply its updater to the complete repository, rebuild/install and restart Civil 
 
 # Pipe invert polylines
 
-`CE_DRAWPIPEINVERTS` draws open lightweight polylines through the true pipe
-invert levels, evaluated at connected structure centres in each checked profile
-view. Contiguous selected runs join with vertical segments where structure
-connection inverts differ. Gaps and branch junctions form separate runs;
-branch ends include vertical drops to the lowest selected junction invert. Output layer is chosen
-or entered in the popup. Original network parts are unchanged.
+`CE_DRAWPIPEINVERTS` is removed from registration and menus. The remaining
+profile drawing command is `CE_PIPEINVERTPROFILE`, using the supplied file's
+pipe filtering, endpoint-invert calculation, per-pipe green segments and red
+vertical-drop creation directly. Only its settings/selection UI is shared.
 
 `CE_UPDATEPIPEINVERTS` updates the actual Civil 3D gravity network from selected
 target polylines, across multiple profile views. Both commands are in Production

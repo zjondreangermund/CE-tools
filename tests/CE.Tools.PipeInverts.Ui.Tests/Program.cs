@@ -14,8 +14,8 @@ internal static class Program
         foreach (bool update in new[] { false, true })
             foreach (string theme in new[] { "Dark", "Light" })
                 foreach (float scale in new[] { 1f, 1.5f })
-                { TestPicker(update, theme, scale); if (!update) TestPicker(false, theme, scale, true); }
-        Console.WriteLine($"Pipe invert Windows UI: {checks} checks passed (draw/update/separate segments, light/dark, normal/scaled).");
+                { TestPicker(update, theme, scale, !update); }
+        Console.WriteLine($"Pipe invert Windows UI: {checks} checks passed (profile/update, light/dark, normal/scaled).");
         return 0;
     }
     private static void Check(bool condition, string message)

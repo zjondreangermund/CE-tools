@@ -54,8 +54,7 @@ namespace CETools.Civil3D
                 new DisciplineWorkflowAction("36. CE-Sewer Sheet Generation", "CE_SEWERSHEETS", "Generate sewer long-section and plan/profile drawing sheets.", "36 Sewer Sequence"),
                 new DisciplineWorkflowAction("37. CE-Sewer Design Data Export", "CE_SEWERDESIGNDATAEXPORT", "Export sewer pipe and manhole design data by numbered branch to Excel.", "37 Sewer Sequence"),
                 new DisciplineWorkflowAction("38. CE-Sewer Construction BOQ", "CE_BOQSEWER", "Calculate sewer earthworks, excavation, pipe and structure construction quantities.", "38 Sewer Sequence"),
-                new DisciplineWorkflowAction("CE-Pipe Invert Profile - Separate Segments", "CE_PIPEINVERTPROFILE", "Draw individual green pipe invert segments and red structure drops using the shared themed popup.", "Existing Network Maintenance"),
-                new DisciplineWorkflowAction("CE-Draw Pipe Invert Polylines", "CE_DRAWPIPEINVERTS", "Draw invert polylines at structure centres with vertical drops in checked profile views.", "Existing Network Maintenance"),
+                new DisciplineWorkflowAction("CE-Pipe Invert Profile", "CE_PIPEINVERTPROFILE", "Draw individual green pipe invert segments and red structure drops using the shared themed popup.", "Existing Network Maintenance"),
                 new DisciplineWorkflowAction("CE-Update Pipe Inverts from Polylines", "CE_UPDATEPIPEINVERTS", "Update selected pipes and structure sumps to target polylines across checked profile views.", "Existing Network Maintenance"),
                 new DisciplineWorkflowAction("CE-Update Existing Sewer Structure Intervals", "CE_SEWERSTRUCTUREINTERVALUPDATE", "Redistribute existing structures by minimum branch-alignment spacing with fixed vertices, junctions and design transitions.", "Existing Network Maintenance")
             };

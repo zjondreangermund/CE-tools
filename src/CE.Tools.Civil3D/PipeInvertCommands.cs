@@ -23,50 +23,17 @@ namespace CETools.Civil3D
     {
         internal static bool Editing { get; private set; }
         private const double Tol = InvertProfileGeometry.Tolerance;
-        private static string lastSegmentLayer = "CE-PIPE-INVERT-PROFILE";
-        private static bool lastSegmentAllParts;
-
-        [CommandMethod("CE_TOOLS", "CE_DRAWPIPEINVERTS", CommandFlags.Modal | CommandFlags.Redraw)]
-        public void DrawPipeInverts() { Run(false); }
-
         [CommandMethod("CE_TOOLS", "CE_UPDATEPIPEINVERTS", CommandFlags.Modal | CommandFlags.Redraw)]
-        public void UpdatePipeInverts() { Run(true); }
+        public void UpdatePipeInverts() { Run(); }
 
-        internal static void DrawSeparateProfile() { Run(false, true); }
-
-        private static void Run(bool update, bool separateSegments = false)
+        private static void Run()
         {
             Document doc = AcApplication.DocumentManager.MdiActiveDocument;
             if (doc == null || CivilApplication.ActiveDocument == null) return;
             try
             {
-                List<PipeInvertViewChoice> views;
-                List<string> layers;
-                using (var tr = doc.Database.TransactionManager.StartTransaction())
-                {
-                    views = ModelIds(doc.Database, tr).Select(id => tr.GetObject(id, OpenMode.ForRead, false))
-                        .OfType<ProfileView>().Where(v => !v.IsReferenceObject)
-                        .Select(v => new PipeInvertViewChoice { Id = v.ObjectId, Name = v.Name + " [" + v.Handle + "]" })
-                        .OrderBy(v => v.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-                    var table = (LayerTable)tr.GetObject(doc.Database.LayerTableId, OpenMode.ForRead);
-                    layers = table.Cast<ObjectId>().Select(id => ((LayerTableRecord)tr.GetObject(id, OpenMode.ForRead)).Name)
-                        .OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase).ToList();
-                }
-                if (views.Count == 0) throw new InvalidOperationException("No editable profile views were found in model space.");
-                var options = new PipeInvertOptions { SeparateSegments = separateSegments,
-                    AllParts = separateSegments && lastSegmentAllParts,
-                    Layer = separateSegments ? lastSegmentLayer : update ? "<All layers>" : "CE-SEWER-INVERT" };
-                while (true)
-                {
-                    DialogResult result;
-                    using (var form = new PipeInvertDialog(options, views, layers, update))
-                        result = Autodesk.AutoCAD.ApplicationServices.Application.ShowModalDialog(form);
-                    if (result == DialogResult.Cancel) return;
-                    if (result == DialogResult.OK) break;
-                    if (result != DialogResult.Retry) return;
-                    Pick(doc, options);
-                }
-                if (separateSegments) { lastSegmentLayer = options.Layer; lastSegmentAllParts = options.AllParts; }
+                var options = new PipeInvertOptions { Layer = "<All layers>" };
+                if (!CollectOptions(doc, options, true)) return;
                 // Plan and validate every selected view before opening anything for write.
                 using (var tr = doc.Database.TransactionManager.StartTransaction())
                 {
@@ -77,14 +44,40 @@ namespace CETools.Civil3D
                     var selected = parts.Values.Where(p => DisplayedIn(p, options.Views) &&
                         (options.AllParts || options.Parts.Contains(p.ObjectId))).ToList();
                     if (selected.Count == 0) throw new InvalidOperationException("No selected gravity parts are displayed in the checked views.");
-                    if (update) Update(doc, tr, options, parts, selected);
-                    else Draw(doc, tr, options, selected.OfType<Pipe>().ToList());
+                    Update(doc, tr, options, parts, selected);
                 }
                 doc.Editor.Regen();
             }
             catch (System.Exception ex)
             {
                 CeMessageDialog.Show("Pipe inverts", ex.Message + "\n\nAny uncommitted changes were rolled back.");
+            }
+        }
+
+        internal static bool CollectOptions(Document doc, PipeInvertOptions options, bool update)
+        {
+            List<PipeInvertViewChoice> views;
+            List<string> layers;
+            using (var tr = doc.Database.TransactionManager.StartTransaction())
+            {
+                views = ModelIds(doc.Database, tr).Select(id => tr.GetObject(id, OpenMode.ForRead, false))
+                    .OfType<ProfileView>().Where(v => !v.IsReferenceObject)
+                    .Select(v => new PipeInvertViewChoice { Id = v.ObjectId, Name = v.Name + " [" + v.Handle + "]" })
+                    .OrderBy(v => v.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+                var table = (LayerTable)tr.GetObject(doc.Database.LayerTableId, OpenMode.ForRead);
+                layers = table.Cast<ObjectId>().Select(id => ((LayerTableRecord)tr.GetObject(id, OpenMode.ForRead)).Name)
+                    .OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase).ToList();
+            }
+            if (views.Count == 0) throw new InvalidOperationException("No editable profile views were found in model space.");
+            while (true)
+            {
+                DialogResult result;
+                using (var form = new PipeInvertDialog(options, views, layers, update))
+                    result = Autodesk.AutoCAD.ApplicationServices.Application.ShowModalDialog(form);
+                if (result == DialogResult.Cancel) return false;
+                if (result == DialogResult.OK) return true;
+                if (result != DialogResult.Retry) return false;
+                Pick(doc, options);
             }
         }
 
@@ -222,98 +215,6 @@ namespace CETools.Civil3D
             if (!view.FindXYAtStationAndElevation(station, elevation, ref x, ref y))
                 throw new InvalidOperationException("An invert is outside profile view " + view.Name + ". Expand its station/elevation limits first.");
             return new Point2d(x, y);
-        }
-
-        private sealed class DrawOutput
-        {
-            internal List<Point2d> Points;
-            internal short Color = 256;
-            internal bool Drop;
-        }
-        private static void Draw(Document doc, Transaction tr, PipeInvertOptions options, IList<Pipe> pipes)
-        {
-            if (pipes.Count == 0) throw new InvalidOperationException("Select at least one displayed pipe.");
-            var outputs = new List<DrawOutput>();
-            foreach (ObjectId viewId in options.Views)
-            {
-                var view = (ProfileView)tr.GetObject(viewId, OpenMode.ForRead);
-                var spans = pipes.Where(p => DisplayedIn(p, new[] { viewId })).Select(p => ReadSpan(p, view, tr)).ToList();
-                if (options.SeparateSegments)
-                {
-                    foreach (var edge in spans)
-                        outputs.Add(new DrawOutput { Color = 3, Points = new List<Point2d> {
-                            ProfilePoint(view, edge.A, edge.InvertA), ProfilePoint(view, edge.B, edge.InvertB) } });
-                    foreach (ObjectId id in spans.SelectMany(s => new[] { s.StartStructure, s.EndStructure }).Where(id => !id.IsNull).Distinct())
-                    {
-                        var edges = spans.Where(s => s.StartStructure == id || s.EndStructure == id).ToList();
-                        var drop = InvertProfileGeometry.DropExtents(edges.Select(s => s.StartStructure == id ? s.InvertA : s.InvertB));
-                        if (drop == null) continue;
-                        double station = edges[0].StartStructure == id ? edges[0].A : edges[0].B;
-                        outputs.Add(new DrawOutput { Color = 1, Drop = true, Points = new List<Point2d> {
-                            ProfilePoint(view, station, drop.Item1), ProfilePoint(view, station, drop.Item2) } });
-                    }
-                    continue;
-                }
-                var remaining = new HashSet<Span>(spans);
-                // Branch junctions and unselected gaps are separate polylines.
-                Func<ObjectId, int> degree = id => id.IsNull ? 0 : spans.Count(s => s.StartStructure == id || s.EndStructure == id);
-                Func<ObjectId, double> junctionInvert = id => spans.Where(s => s.StartStructure == id || s.EndStructure == id)
-                    .Min(s => s.StartStructure == id ? s.InvertA : s.InvertB);
-                while (remaining.Count > 0)
-                {
-                    var span = remaining.OrderBy(s => s.Low).First();
-                    var vertices = new List<Point2d>();
-                    if (degree(span.LowStructure) > 2 && span.LowInvert - junctionInvert(span.LowStructure) > Tol)
-                        vertices.Add(ProfilePoint(view, span.Low, junctionInvert(span.LowStructure)));
-                    Span last = span;
-                    while (span != null)
-                    {
-                        last = span;
-                        remaining.Remove(span);
-                        var low = ProfilePoint(view, span.Low, span.LowInvert);
-                        var high = ProfilePoint(view, span.High, span.HighInvert);
-                        if (vertices.Count == 0 || vertices[vertices.Count - 1].GetDistanceTo(low) > Tol) vertices.Add(low);
-                        vertices.Add(high);
-                        // Same structure station + distinct invert => a true vertical segment.
-                        var next = degree(span.HighStructure) == 2 ? remaining.Where(s => s.LowStructure == span.HighStructure && Math.Abs(s.Low - span.High) <= Tol).ToList() : new List<Span>();
-                        span = next.Count == 1 ? next[0] : null;
-                    }
-                    if (degree(last.HighStructure) > 2 && last.HighInvert - junctionInvert(last.HighStructure) > Tol)
-                        vertices.Add(ProfilePoint(view, last.High, junctionInvert(last.HighStructure)));
-                    outputs.Add(new DrawOutput { Points = vertices });
-                }
-            }
-            if (outputs.Count == 0) throw new InvalidOperationException("No pipe spans found in the checked views.");
-            ObjectId layerId = OutputLayer(doc.Database, tr, options.Layer);
-            var space = (BlockTableRecord)tr.GetObject(SymbolUtilityServices.GetBlockModelSpaceId(doc.Database), OpenMode.ForWrite);
-            foreach (var output in outputs)
-            {
-                var polyline = new Polyline(); polyline.SetDatabaseDefaults(doc.Database); polyline.LayerId = layerId;
-                var points = output.Points;
-                if (options.SeparateSegments) polyline.ColorIndex = output.Color;
-                for (int i = 0; i < points.Count; i++) polyline.AddVertexAt(i, points[i], 0, 0, 0);
-                space.AppendEntity(polyline); tr.AddNewlyCreatedDBObject(polyline, true);
-            }
-            tr.Commit();
-            CeMessageDialog.Show("Pipe inverts", options.SeparateSegments
-                ? outputs.Count(o => !o.Drop) + " green pipe invert segment(s) and " + outputs.Count(o => o.Drop) +
-                    " red vertical drop connector(s) drawn on layer " + options.Layer + "."
-                : outputs.Count + " invert polyline(s) drawn on layer " + options.Layer + ".");
-        }
-        private static ObjectId OutputLayer(Database db, Transaction tr, string name)
-        {
-            SymbolUtilityServices.ValidateSymbolName(name, false);
-            var layers = (LayerTable)tr.GetObject(db.LayerTableId, OpenMode.ForRead);
-            if (layers.Has(name))
-            {
-                var existing = (LayerTableRecord)tr.GetObject(layers[name], OpenMode.ForRead);
-                if (existing.IsLocked || existing.IsOff || existing.IsFrozen || existing.IsDependent)
-                    throw new InvalidOperationException("Choose an unlocked, visible local output layer.");
-                return existing.ObjectId;
-            }
-            layers.UpgradeOpen();
-            var layer = new LayerTableRecord { Name = name };
-            var id = layers.Add(layer); tr.AddNewlyCreatedDBObject(layer, true); return id;
         }
 
         private sealed class Target
