@@ -80,4 +80,9 @@ Equal(G.ResolveParts(new[] { 1, 10, 11 }, id => id == 1, Links, out ignored).Cou
 Equal(ignored, 0);
 Equal(G.ResolveParts(new[] { 20 }, id => id == 1 || id == 2, Links, out ignored).Count, 0);
 Equal(ignored, 1);
+var junctionDrop = G.DropExtents(new[] { 100.0, 98.5, 99.0, 98.5 });
+Equal(junctionDrop.Item1, 100); Equal(junctionDrop.Item2, 98.5);
+Equal(G.DropExtents(new[] { 100.0, 100.00001 }) == null ? 1 : 0, 1);
+Equal(G.DropExtents(new[] { 100.0 }) == null ? 1 : 0, 1);
+Reject(() => G.DropExtents(new[] { double.NaN, 99.0 }));
 Console.WriteLine($"Pipe invert geometry: {passed} checks passed.");

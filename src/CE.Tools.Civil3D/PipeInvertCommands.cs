@@ -23,6 +23,8 @@ namespace CETools.Civil3D
     {
         internal static bool Editing { get; private set; }
         private const double Tol = InvertProfileGeometry.Tolerance;
+        private static string lastSegmentLayer = "CE-PIPE-INVERT-PROFILE";
+        private static bool lastSegmentAllParts;
 
         [CommandMethod("CE_TOOLS", "CE_DRAWPIPEINVERTS", CommandFlags.Modal | CommandFlags.Redraw)]
         public void DrawPipeInverts() { Run(false); }
@@ -30,7 +32,9 @@ namespace CETools.Civil3D
         [CommandMethod("CE_TOOLS", "CE_UPDATEPIPEINVERTS", CommandFlags.Modal | CommandFlags.Redraw)]
         public void UpdatePipeInverts() { Run(true); }
 
-        private static void Run(bool update)
+        internal static void DrawSeparateProfile() { Run(false, true); }
+
+        private static void Run(bool update, bool separateSegments = false)
         {
             Document doc = AcApplication.DocumentManager.MdiActiveDocument;
             if (doc == null || CivilApplication.ActiveDocument == null) return;
@@ -49,7 +53,9 @@ namespace CETools.Civil3D
                         .OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase).ToList();
                 }
                 if (views.Count == 0) throw new InvalidOperationException("No editable profile views were found in model space.");
-                var options = new PipeInvertOptions { Layer = update ? "<All layers>" : "CE-SEWER-INVERT" };
+                var options = new PipeInvertOptions { SeparateSegments = separateSegments,
+                    AllParts = separateSegments && lastSegmentAllParts,
+                    Layer = separateSegments ? lastSegmentLayer : update ? "<All layers>" : "CE-SEWER-INVERT" };
                 while (true)
                 {
                     DialogResult result;
@@ -60,6 +66,7 @@ namespace CETools.Civil3D
                     if (result != DialogResult.Retry) return;
                     Pick(doc, options);
                 }
+                if (separateSegments) { lastSegmentLayer = options.Layer; lastSegmentAllParts = options.AllParts; }
                 // Plan and validate every selected view before opening anything for write.
                 using (var tr = doc.Database.TransactionManager.StartTransaction())
                 {
@@ -217,14 +224,36 @@ namespace CETools.Civil3D
             return new Point2d(x, y);
         }
 
+        private sealed class DrawOutput
+        {
+            internal List<Point2d> Points;
+            internal short Color = 256;
+            internal bool Drop;
+        }
         private static void Draw(Document doc, Transaction tr, PipeInvertOptions options, IList<Pipe> pipes)
         {
             if (pipes.Count == 0) throw new InvalidOperationException("Select at least one displayed pipe.");
-            var outputs = new List<List<Point2d>>();
+            var outputs = new List<DrawOutput>();
             foreach (ObjectId viewId in options.Views)
             {
                 var view = (ProfileView)tr.GetObject(viewId, OpenMode.ForRead);
                 var spans = pipes.Where(p => DisplayedIn(p, new[] { viewId })).Select(p => ReadSpan(p, view, tr)).ToList();
+                if (options.SeparateSegments)
+                {
+                    foreach (var edge in spans)
+                        outputs.Add(new DrawOutput { Color = 3, Points = new List<Point2d> {
+                            ProfilePoint(view, edge.A, edge.InvertA), ProfilePoint(view, edge.B, edge.InvertB) } });
+                    foreach (ObjectId id in spans.SelectMany(s => new[] { s.StartStructure, s.EndStructure }).Where(id => !id.IsNull).Distinct())
+                    {
+                        var edges = spans.Where(s => s.StartStructure == id || s.EndStructure == id).ToList();
+                        var drop = InvertProfileGeometry.DropExtents(edges.Select(s => s.StartStructure == id ? s.InvertA : s.InvertB));
+                        if (drop == null) continue;
+                        double station = edges[0].StartStructure == id ? edges[0].A : edges[0].B;
+                        outputs.Add(new DrawOutput { Color = 1, Drop = true, Points = new List<Point2d> {
+                            ProfilePoint(view, station, drop.Item1), ProfilePoint(view, station, drop.Item2) } });
+                    }
+                    continue;
+                }
                 var remaining = new HashSet<Span>(spans);
                 // Branch junctions and unselected gaps are separate polylines.
                 Func<ObjectId, int> degree = id => id.IsNull ? 0 : spans.Count(s => s.StartStructure == id || s.EndStructure == id);
@@ -251,20 +280,25 @@ namespace CETools.Civil3D
                     }
                     if (degree(last.HighStructure) > 2 && last.HighInvert - junctionInvert(last.HighStructure) > Tol)
                         vertices.Add(ProfilePoint(view, last.High, junctionInvert(last.HighStructure)));
-                    outputs.Add(vertices);
+                    outputs.Add(new DrawOutput { Points = vertices });
                 }
             }
             if (outputs.Count == 0) throw new InvalidOperationException("No pipe spans found in the checked views.");
             ObjectId layerId = OutputLayer(doc.Database, tr, options.Layer);
             var space = (BlockTableRecord)tr.GetObject(SymbolUtilityServices.GetBlockModelSpaceId(doc.Database), OpenMode.ForWrite);
-            foreach (var points in outputs)
+            foreach (var output in outputs)
             {
                 var polyline = new Polyline(); polyline.SetDatabaseDefaults(doc.Database); polyline.LayerId = layerId;
+                var points = output.Points;
+                if (options.SeparateSegments) polyline.ColorIndex = output.Color;
                 for (int i = 0; i < points.Count; i++) polyline.AddVertexAt(i, points[i], 0, 0, 0);
                 space.AppendEntity(polyline); tr.AddNewlyCreatedDBObject(polyline, true);
             }
             tr.Commit();
-            CeMessageDialog.Show("Pipe inverts", outputs.Count + " invert polyline(s) drawn on layer " + options.Layer + ".");
+            CeMessageDialog.Show("Pipe inverts", options.SeparateSegments
+                ? outputs.Count(o => !o.Drop) + " green pipe invert segment(s) and " + outputs.Count(o => o.Drop) +
+                    " red vertical drop connector(s) drawn on layer " + options.Layer + "."
+                : outputs.Count + " invert polyline(s) drawn on layer " + options.Layer + ".");
         }
         private static ObjectId OutputLayer(Database db, Transaction tr, string name)
         {

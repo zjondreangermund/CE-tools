@@ -73,6 +73,14 @@ namespace CETools.Civil3D
         }
         internal static bool Finite(double value) { return !double.IsNaN(value) && !double.IsInfinity(value); }
 
+        internal static Tuple<double, double> DropExtents(IEnumerable<double> source)
+        {
+            var levels = source.ToList();
+            if (levels.Any(v => !Finite(v))) throw new InvalidOperationException("A structure connection invert is not finite.");
+            if (levels.Count < 2 || levels.Max() - levels.Min() <= Tolerance) return null;
+            return Tuple.Create(levels.Max(), levels.Min());
+        }
+
         // Calibrated from three interior native profile-view points. Conversion
         // remains valid outside an unsplit grid without relying on an API's
         // out-of-bounds return values. Basis vectors include exaggeration/rotation.
