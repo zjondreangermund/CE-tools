@@ -36,7 +36,10 @@ namespace CETools.Civil3D
         private readonly NumericUpDown offset;
         private readonly Button views;
         private readonly IList<PipeInvertViewChoice> choices;
-        private ToolStripDropDown viewDropdown;
+        private TableLayoutPanel viewSelector;
+        private Panel viewListPanel;
+        private CheckedListBox viewList;
+        private bool viewsExpanded;
 
         internal PipeInvertDialog(PipeInvertOptions state, IList<PipeInvertViewChoice> viewChoices,
             IList<string> layers, bool updating)
@@ -57,10 +60,11 @@ namespace CETools.Civil3D
                 ? "Choose views, pick targets, then pick pipes and structures. Review changes before Apply."
                 : "Draw true pipe inverts through structure centres, with vertical segments at drops.",
                 AutoSize = true, MaximumSize = new Size(475, 0) });
-            views = new Button { Height = 34, TextAlign = ContentAlignment.MiddleLeft };
+            views = new Button { Name = "ProfileViewsToggle", Height = 34,
+                TextAlign = ContentAlignment.MiddleLeft, AccessibleName = "Profile views" };
             ViewCaption();
             views.Click += (s, e) => OpenViews();
-            Add(root, "1  Profile views", views);
+            Add(root, "1  Profile views", BuildViewSelector());
             scope = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
             scope.Items.AddRange(new object[] { "Selected pipes and structures", "All parts displayed in checked views" });
             scope.SelectedIndex = options.AllParts ? 1 : 0;
@@ -89,9 +93,12 @@ namespace CETools.Civil3D
                 Add(root, "", new Label { Text = "Unchecked: retain ground rim levels and resize structures. Pipe slopes follow the target. Native labels refresh from the model.",
                     AutoSize = true, MaximumSize = new Size(460, 0) });
             }
-            var buttons = new FlowLayoutPanel { AutoSize = true, FlowDirection = System.Windows.Forms.FlowDirection.RightToLeft };
-            var cancel = new Button { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
-            var apply = new Button { Text = update ? "Review changes" : "Draw polylines", AutoSize = true };
+            // Keep actions visible while the expanded picker/settings scroll.
+            var buttons = new FlowLayoutPanel { Name = "DialogActions", Dock = DockStyle.Bottom,
+                AutoSize = true, Padding = new Padding(16, 8, 16, 12),
+                FlowDirection = System.Windows.Forms.FlowDirection.RightToLeft };
+            var cancel = new Button { Name = "CancelAction", Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
+            var apply = new Button { Name = "ApplyAction", Text = update ? "Review changes" : "Draw polylines", AutoSize = true };
             apply.Click += (s, e) =>
             {
                 Save();
@@ -100,7 +107,7 @@ namespace CETools.Civil3D
                 if (update && options.Targets.Count == 0) { Notice("Select target polylines first."); return; }
                 options.SelectionRequest = null; DialogResult = DialogResult.OK; Close();
             };
-            buttons.Controls.Add(cancel); buttons.Controls.Add(apply); Add(root, "", buttons);
+            buttons.Controls.Add(cancel); buttons.Controls.Add(apply); Controls.Add(buttons);
             CancelButton = cancel; AcceptButton = apply;
             Shown += (s, e) => CeWinFormsTheme.Refresh();
         }
@@ -115,7 +122,7 @@ namespace CETools.Civil3D
         }
         private Button PickButton(string caption, string request)
         {
-            var button = new Button { Text = caption, Height = 34 };
+            var button = new Button { Name = "Pick" + request, Text = caption, Height = 34 };
             button.Click += (s, e) =>
             {
                 Save();
@@ -142,49 +149,78 @@ namespace CETools.Civil3D
             options.ConnectedStructures = connected.Checked; options.MoveRims = rims.Checked;
             options.SumpOffset = offset.Value;
         }
-        private void ViewCaption() { views.Text = options.Views.Count + " profile view(s) checked     \u25be"; }
-        private void OpenViews()
+        private void ViewCaption()
         {
-            var list = new CheckedListBox { CheckOnClick = true, Dock = DockStyle.Fill,
-                IntegralHeight = false, HorizontalScrollbar = true };
-            foreach (var choice in choices) list.Items.Add(choice, options.Views.Contains(choice.Id));
-            var all = new Button { Text = "Select all", AutoSize = true };
-            var clear = new Button { Text = "Clear all", AutoSize = true };
-            all.Click += (s, e) => { for (int i = 0; i < list.Items.Count; i++) list.SetItemChecked(i, true); };
-            clear.Click += (s, e) => { for (int i = 0; i < list.Items.Count; i++) list.SetItemChecked(i, false); };
-            list.ItemCheck += (s, e) =>
+            views.Text = options.Views.Count + " profile view(s) checked     " + (viewsExpanded ? "\u25b4" : "\u25be");
+        }
+        private Control BuildViewSelector()
+        {
+            // AutoCAD owns the modal window. A floating ToolStripDropDown uses a
+            // second top-level HWND and can be hidden/blocked by that modal host.
+            // Expand inside the same form so the checklist shares its ownership,
+            // focus, DPI scaling, scrolling and CE light/dark theme.
+            viewList = new CheckedListBox { Name = "ProfileViewsList", CheckOnClick = true,
+                Dock = DockStyle.Fill, IntegralHeight = false, HorizontalScrollbar = true,
+                AccessibleName = "Checked profile views" };
+            foreach (var choice in choices) viewList.Items.Add(choice, options.Views.Contains(choice.Id));
+            var all = new Button { Name = "ProfileViewsSelectAll", Text = "Select all", AutoSize = true };
+            var clear = new Button { Name = "ProfileViewsClearAll", Text = "Clear all", AutoSize = true };
+            var done = new Button { Name = "ProfileViewsDone", Text = "Done", AutoSize = true };
+            all.Click += (s, e) => CheckViews(true);
+            clear.Click += (s, e) => CheckViews(false);
+            done.Click += (s, e) => SetViewsExpanded(false);
+            viewList.ItemCheck += (s, e) =>
             {
-                var choice = (PipeInvertViewChoice)list.Items[e.Index];
+                if (e.CurrentValue == e.NewValue) return;
+                var choice = (PipeInvertViewChoice)viewList.Items[e.Index];
                 if (e.NewValue == CheckState.Checked) options.Views.Add(choice.Id); else options.Views.Remove(choice.Id);
                 // A changed view scope requires explicit re-selection in that scope.
                 options.Parts.Clear(); options.Targets.Clear();
-                ViewCaption();
+                ViewCaption(); RefreshPickCaptions();
             };
-            var tools = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38 };
-            tools.Controls.Add(all); tools.Controls.Add(clear);
-            var panel = new Panel { Size = new Size(Math.Max(440, views.Width), 260) };
-            panel.Controls.Add(list); panel.Controls.Add(tools);
-            bool light = string.Equals(CeThemeStore.Read(), "Light", StringComparison.OrdinalIgnoreCase);
-            foreach (Control item in new Control[] { panel, tools, list, all, clear })
-            { item.BackColor = light ? Color.White : Color.FromArgb(28, 35, 49); item.ForeColor = light ? Color.Black : Color.White; }
-            if (viewDropdown != null) viewDropdown.Dispose();
-            viewDropdown = new ToolStripDropDown { Padding = Padding.Empty };
-            viewDropdown.Items.Add(new ToolStripControlHost(panel) { Margin = Padding.Empty, Padding = Padding.Empty });
-            viewDropdown.Closed += (s, e) => { if (options.Parts.Count == 0 && options.Targets.Count == 0) RefreshPickCaptions(); };
-            viewDropdown.Show(views, new Point(0, views.Height));
+            var tools = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false };
+            tools.Controls.Add(all); tools.Controls.Add(clear); tools.Controls.Add(done);
+            viewListPanel = new Panel { Name = "ProfileViewsPanel", Dock = DockStyle.Fill,
+                Visible = false, Margin = Padding.Empty, Padding = new Padding(0, 4, 0, 0) };
+            viewListPanel.Controls.Add(viewList); viewListPanel.Controls.Add(tools);
+            viewSelector = new TableLayoutPanel { Name = "ProfileViewsSelector", ColumnCount = 1,
+                RowCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Margin = Padding.Empty };
+            viewSelector.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            viewSelector.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+            viewSelector.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));
+            views.Dock = DockStyle.Fill; views.Margin = Padding.Empty;
+            viewSelector.Controls.Add(views, 0, 0); viewSelector.Controls.Add(viewListPanel, 0, 1);
+            return viewSelector;
         }
-        protected override void Dispose(bool disposing)
+        private void CheckViews(bool check)
         {
-            if (disposing && viewDropdown != null) viewDropdown.Dispose();
-            base.Dispose(disposing);
+            viewList.BeginUpdate();
+            try { for (int i = 0; i < viewList.Items.Count; i++) viewList.SetItemChecked(i, check); }
+            finally { viewList.EndUpdate(); }
+        }
+        private void OpenViews() { SetViewsExpanded(!viewsExpanded); }
+        private void SetViewsExpanded(bool expanded)
+        {
+            viewsExpanded = expanded;
+            viewSelector.SuspendLayout();
+            viewSelector.RowStyles[1].Height = expanded ? 220 * DeviceDpi / 96f : 0;
+            viewListPanel.Visible = expanded;
+            viewSelector.ResumeLayout(true);
+            ViewCaption();
+            if (expanded)
+            {
+                ((ScrollableControl)viewSelector.Parent).ScrollControlIntoView(viewSelector);
+                viewList.Focus();
+            }
+            else views.Focus();
         }
 
         private void RefreshPickCaptions()
         {
-            foreach (Control root in Controls)
-                foreach (Control control in root.Controls)
-                    if (control is Button button && button.Text.StartsWith("Select ", StringComparison.Ordinal))
-                        button.Text = button.Text.Substring(0, button.Text.LastIndexOf('(') + 1) + "0)";
+            foreach (string name in new[] { "PickParts", "PickTargets" })
+                foreach (Button button in Controls.Find(name, true).OfType<Button>())
+                    button.Text = button.Text.Substring(0, button.Text.LastIndexOf('(') + 1) + "0)";
         }
     }
 }
