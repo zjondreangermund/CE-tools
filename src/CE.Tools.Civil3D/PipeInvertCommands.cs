@@ -189,12 +189,18 @@ namespace CETools.Civil3D
                 var remaining = new HashSet<Span>(spans);
                 // Branch junctions and unselected gaps are separate polylines.
                 Func<ObjectId, int> degree = id => id.IsNull ? 0 : spans.Count(s => s.StartStructure == id || s.EndStructure == id);
+                Func<ObjectId, double> junctionInvert = id => spans.Where(s => s.StartStructure == id || s.EndStructure == id)
+                    .Min(s => s.StartStructure == id ? s.InvertA : s.InvertB);
                 while (remaining.Count > 0)
                 {
                     var span = remaining.OrderBy(s => s.Low).First();
                     var vertices = new List<Point2d>();
+                    if (degree(span.LowStructure) > 2 && span.LowInvert - junctionInvert(span.LowStructure) > Tol)
+                        vertices.Add(ProfilePoint(view, span.Low, junctionInvert(span.LowStructure)));
+                    Span last = span;
                     while (span != null)
                     {
+                        last = span;
                         remaining.Remove(span);
                         var low = ProfilePoint(view, span.Low, span.LowInvert);
                         var high = ProfilePoint(view, span.High, span.HighInvert);
@@ -204,19 +210,9 @@ namespace CETools.Civil3D
                         var next = degree(span.HighStructure) == 2 ? remaining.Where(s => s.LowStructure == span.HighStructure && Math.Abs(s.Low - span.High) <= Tol).ToList() : new List<Span>();
                         span = next.Count == 1 ? next[0] : null;
                     }
+                    if (degree(last.HighStructure) > 2 && last.HighInvert - junctionInvert(last.HighStructure) > Tol)
+                        vertices.Add(ProfilePoint(view, last.High, junctionInvert(last.HighStructure)));
                     outputs.Add(vertices);
-                }
-                // At branch junctions, several incoming runs share one structure.
-                // Keep branches separate but still draw their common vertical drop.
-                foreach (ObjectId structure in spans.SelectMany(s => new[] { s.StartStructure, s.EndStructure }).Where(id => !id.IsNull).Distinct())
-                {
-                    if (degree(structure) <= 2) continue;
-                    var levels = spans.Where(s => s.StartStructure == structure || s.EndStructure == structure)
-                        .Select(s => new InvertProfileGeometry.Vertex(s.StartStructure == structure ? s.A : s.B,
-                            s.StartStructure == structure ? s.InvertA : s.InvertB)).ToList();
-                    if (levels.Max(p => p.Elevation) - levels.Min(p => p.Elevation) > Tol)
-                        outputs.Add(new List<Point2d> { ProfilePoint(view, levels[0].Station, levels.Max(p => p.Elevation)),
-                            ProfilePoint(view, levels[0].Station, levels.Min(p => p.Elevation)) });
                 }
             }
             if (outputs.Count == 0) throw new InvalidOperationException("No pipe spans found in the checked views.");

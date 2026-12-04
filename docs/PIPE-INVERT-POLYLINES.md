@@ -4,7 +4,7 @@
 invert levels, evaluated at connected structure centres in each checked profile
 view. Contiguous selected runs join with vertical segments where structure
 connection inverts differ. Gaps and branch junctions form separate runs;
-branch junction drops are additional vertical polylines. Output layer is chosen
+branch ends include vertical drops to the lowest selected junction invert. Output layer is chosen
 or entered in the popup. Original network parts are unchanged.
 
 `CE_UPDATEPIPEINVERTS` updates the actual Civil 3D gravity network from selected
