@@ -1,9 +1,9 @@
 name: Pipe invert polylines
 on:
   push:
-    paths: ['src/CE.Tools.Civil3D/*Invert*.cs', 'tests/CE.Tools.PipeInverts*/**', '.github/workflows/pipe-invert-polylines.yml']
+    paths: ['src/CE.Tools.Civil3D/*Invert*.cs', 'tests/CE.Tools.PipeInverts*/**', 'scripts/*PipeInvert*.py', 'downloads/CE-Tools-Production-Sewer-Refresh-Menu-UPDATED.zip', '.github/workflows/pipe-invert-polylines.yml']
   pull_request:
-    paths: ['src/CE.Tools.Civil3D/*Invert*.cs', 'tests/CE.Tools.PipeInverts*/**', '.github/workflows/pipe-invert-polylines.yml']
+    paths: ['src/CE.Tools.Civil3D/*Invert*.cs', 'tests/CE.Tools.PipeInverts*/**', 'scripts/*PipeInvert*.py', 'downloads/CE-Tools-Production-Sewer-Refresh-Menu-UPDATED.zip', '.github/workflows/pipe-invert-polylines.yml']
   workflow_dispatch:
 jobs:
   geometry-and-api:
