@@ -67,19 +67,51 @@ namespace CETools.Civil3D
             }
 
             int pipeCount = 0, dropCount = 0, skipped = 0;
+            var reports = new List<string>();
             using (DocumentLock docLock = doc.LockDocument())
             using (Transaction tr = db.TransactionManager.StartTransaction())
             {
+                if (!all)
+                    networkPipeIds = PipeInvertProfileScope.ResolvePipes(options.Parts,
+                        id => tr.GetObject(id, OpenMode.ForRead, false) is CivilPipe,
+                        id => {
+                            var structure = tr.GetObject(id, OpenMode.ForRead, false) as CivilStructure;
+                            return structure == null ? new List<ObjectId>() : SewerPipeConnections.PipeIds(structure);
+                        });
+                if (networkPipeIds.Count == 0)
+                {
+                    CeMessageDialog.Show("Pipe invert profile", "No pipes were found. Select pipes, their labels, or structures with connected pipes in the checked profile views.");
+                    return;
+                }
+                var displayedViews = new Dictionary<ObjectId, List<ObjectId>>();
+                foreach (ObjectId pipeId in networkPipeIds)
+                {
+                    var pipe = tr.GetObject(pipeId, OpenMode.ForRead, false) as CivilPipe;
+                    if (pipe == null) continue;
+                    try { displayedViews[pipeId] = pipe.GetProfileViewsDisplayingMe().Cast<ObjectId>().ToList(); }
+                    catch { displayedViews[pipeId] = new List<ObjectId>(); }
+                }
                 EnsureLayer(db, tr, _lastOutputLayer);
                 BlockTableRecord space = (BlockTableRecord)tr.GetObject(db.CurrentSpaceId, OpenMode.ForWrite);
 
                 foreach (ObjectId viewId in viewIds)
                 {
                     ProfileView view = tr.GetObject(viewId, OpenMode.ForRead, false) as ProfileView;
-                    if (view == null) continue;
+                    if (view == null)
+                    {
+                        reports.Add("View " + viewId.Handle + ": unavailable; no output.");
+                        continue;
+                    }
+                    int viewPipes = pipeCount, viewDrops = dropCount, viewSkipped = skipped;
+                    int filtered = 0;
+                    var failures = new List<string>();
                     ObjectId alignmentId = view.AlignmentId;
                     Alignment alignment = tr.GetObject(alignmentId, OpenMode.ForRead, false) as Alignment;
-                    if (alignment == null) continue;
+                    if (alignment == null)
+                    {
+                        reports.Add(view.Name + ": no usable alignment; no output.");
+                        continue;
+                    }
 
                     var selectedPipes = new List<CivilPipe>();
                     foreach (ObjectId pipeId in networkPipeIds)
@@ -88,7 +120,10 @@ namespace CETools.Civil3D
                         if (pipe == null) continue;
                         ObjectId refAlignment = ObjectId.Null;
                         try { refAlignment = pipe.RefAlignmentId; } catch { }
-                        if (refAlignment.IsNull || refAlignment != alignmentId) continue;
+                        List<ObjectId> displayed;
+                        displayedViews.TryGetValue(pipeId, out displayed);
+                        if (!PipeInvertProfileScope.MatchesView(displayed, viewId,
+                            !refAlignment.IsNull && refAlignment == alignmentId)) { filtered++; continue; }
                         selectedPipes.Add(pipe);
                     }
 
@@ -99,27 +134,30 @@ namespace CETools.Civil3D
                             tr.GetObject(pipe.StartStructureId, OpenMode.ForRead, false) as CivilStructure;
                         CivilStructure end = pipe.EndStructureId.IsNull ? null :
                             tr.GetObject(pipe.EndStructureId, OpenMode.ForRead, false) as CivilStructure;
-                        if (start == null || end == null) { skipped++; continue; }
+                        // A free pipe end has no structure centre; use its own XY.
+                        Point3d startPosition = start == null ? pipe.StartPoint : start.Position;
+                        Point3d endPosition = end == null ? pipe.EndPoint : end.Position;
 
                         double startInvert = pipe.StartPoint.Z - pipe.InnerHeight * 0.5;
                         double endInvert = pipe.EndPoint.Z - pipe.InnerHeight * 0.5;
                         double startStation = 0.0, startOffset = 0.0, endStation = 0.0, endOffset = 0.0;
                         try
                         {
-                            alignment.StationOffset(start.Position.X, start.Position.Y,
+                            alignment.StationOffset(startPosition.X, startPosition.Y,
                                 ref startStation, ref startOffset);
-                            alignment.StationOffset(end.Position.X, end.Position.Y,
+                            alignment.StationOffset(endPosition.X, endPosition.Y,
                                 ref endStation, ref endOffset);
                         }
-                        catch { skipped++; continue; }
+                        catch { skipped++; failures.Add("Pipe " + pipe.Handle + ": cannot project endpoints onto alignment."); continue; }
 
                         double x1 = 0, y1 = 0, x2 = 0, y2 = 0;
                         try
                         {
-                            view.FindXYAtStationAndElevation(startStation, startInvert, ref x1, ref y1);
-                            view.FindXYAtStationAndElevation(endStation, endInvert, ref x2, ref y2);
+                            if (!view.FindXYAtStationAndElevation(startStation, startInvert, ref x1, ref y1) ||
+                                !view.FindXYAtStationAndElevation(endStation, endInvert, ref x2, ref y2))
+                                throw new InvalidOperationException("Endpoint outside the profile grid.");
                         }
-                        catch { skipped++; continue; }
+                        catch { skipped++; failures.Add("Pipe " + pipe.Handle + ": invert cannot be plotted in this view; check station/elevation limits."); continue; }
 
                         Polyline pline = new Polyline(2);
                         pline.AddVertexAt(0, new Point2d(x1, y1), 0, 0, 0);
@@ -150,15 +188,16 @@ namespace CETools.Civil3D
                             alignment.StationOffset(structure.Position.X, structure.Position.Y,
                                 ref station, ref offset);
                         }
-                        catch { skipped++; continue; }
+                        catch { skipped++; failures.Add("Structure " + structure.Handle + ": cannot project drop onto alignment."); continue; }
 
                         double xt = 0, yt = 0, xb = 0, yb = 0;
                         try
                         {
-                            view.FindXYAtStationAndElevation(station, upper, ref xt, ref yt);
-                            view.FindXYAtStationAndElevation(station, lower, ref xb, ref yb);
+                            if (!view.FindXYAtStationAndElevation(station, upper, ref xt, ref yt) ||
+                                !view.FindXYAtStationAndElevation(station, lower, ref xb, ref yb))
+                                throw new InvalidOperationException("Drop outside the profile grid.");
                         }
-                        catch { skipped++; continue; }
+                        catch { skipped++; failures.Add("Structure " + structure.Handle + ": drop cannot be plotted in this view; check station/elevation limits."); continue; }
 
                         Polyline drop = new Polyline(2);
                         drop.AddVertexAt(0, new Point2d(xt, yt), 0, 0, 0);
@@ -169,10 +208,17 @@ namespace CETools.Civil3D
                         tr.AddNewlyCreatedDBObject(drop, true);
                         dropCount++;
                     }
+                    reports.Add(string.Format("{0}: {1} matching pipes; {2} segments, {3} drops; {4} outside this view, {5} projection failures.",
+                        view.Name, selectedPipes.Count, pipeCount - viewPipes, dropCount - viewDrops, filtered, skipped - viewSkipped));
+                    reports.AddRange(failures);
                 }
-                tr.Commit();
+                if (pipeCount > 0 || dropCount > 0) tr.Commit();
             }
 
+            foreach (string report in reports) ed.WriteMessage("\n" + report);
+            if (pipeCount == 0)
+                CeMessageDialog.Show("Pipe invert profile", "No pipe invert polylines were created.\n\n" + string.Join("\n", reports) +
+                    "\n\nCheck the selected parts and each view's station/elevation limits. Full details are in command history.");
             ed.WriteMessage("\nCE_PIPEINVERTPROFILE: created {0} pipe invert polylines and {1} vertical drop connectors. Skipped {2} pipe(s)/point(s). Output layer: {3}.",
                 pipeCount, dropCount, skipped, _lastOutputLayer);
         }
