@@ -11,5 +11,6 @@
     <Compile Include="../../src/CE.Tools.Civil3D/InvertProfileGeometry.cs" />
     <Compile Include="../../src/CE.Tools.Civil3D/SewerPipeConnections.cs" />
     <Compile Include="../../src/CE.Tools.Civil3D/CeWinFormsTheme.cs" />
+    <Compile Include="../../src/CE.Tools.Civil3D/PipeInvertProfileScope.cs" Link="PipeInvertProfileScope.cs" />
   </ItemGroup>
 </Project>

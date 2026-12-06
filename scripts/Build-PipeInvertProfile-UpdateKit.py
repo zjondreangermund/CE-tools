@@ -6,7 +6,7 @@ repo=pathlib.Path(__file__).resolve().parents[1];source=repo/'src/CE.Tools.Civil
 with zipfile.ZipFile(a.base_zip) as z:
  if z.testzip():raise RuntimeError('Base archive is damaged')
  files={name:z.read(name) for name in z.namelist() if not name.endswith('/')}
-new_names=['PipeInvertProfilePolylineCommands.cs','PipeInvertCommands.cs','PipeInvertDialog.cs','InvertProfileGeometry.cs','SewerPipeConnections.cs']
+new_names=['PipeInvertProfilePolylineCommands.cs','PipeInvertCommands.cs','PipeInvertDialog.cs','InvertProfileGeometry.cs','SewerPipeConnections.cs','PipeInvertProfileScope.cs']
 for name in new_names:files['COMMAND-UPDATES/'+name]=(source/name).read_bytes()
 # Retain the newer main-branch paper fitting fix when applying the older kit.
 files['COMMAND-UPDATES/PaperSpaceMediaFitCommands.cs']=(source/'PaperSpaceMediaFitCommands.cs').read_bytes()
@@ -51,7 +51,7 @@ block='''    # Integrate invert tools without replacing the full ribbon owner.
 if marker not in text:raise RuntimeError('Ribbon integration anchor missing')
 text=text.replace(marker,block+marker,1);ast.parse(text);files[key]=text.encode()
 original=a.original_upload.read_bytes();files['UPLOADED-REVISIONS/2026-12-04/PipeInvertProfilePolylineCommands.cs']=original
-readme='''4 DECEMBER 2026 — PIPE INVERT PROFILE COMMAND
+readme='''6 DECEMBER 2026 — PIPE INVERT PROFILE LONG-SECTION FIX
 
 CE_PIPEINVERTPROFILE draws individual green pipe invert polylines and red
 vertical drop connectors at structure centres, on CE-PIPE-INVERT-PROFILE
@@ -61,9 +61,17 @@ layer dropdown and drawing-pick buttons. Mixed pipe/structure/label selections
 are recognized; unrelated objects are ignored. Layer and scope are remembered
 for the next use. CE_UPDATEPIPEINVERTS remains. CE_DRAWPIPEINVERTS is removed.
 
-The supplied file's drawing algorithm is used directly; only settings and
-selection use the shared themed popup. Its exact
-original bytes remain under UPLOADED-REVISIONS for reference only.
+Long-section matching now uses the pipe's actual displayed profile views;
+a different or missing reference alignment no longer hides displayed pipes.
+Reference alignment is a fallback only when display membership is unavailable.
+Selected structures include their directly connected pipes, without recursively
+selecting the network. Free pipe ends use their own XY when no structure exists.
+Each checked view reports matching pipes, output and projection failures.
+Failed native point conversions are reported instead of creating zero/invalid
+coordinates. A no-output run shows an explanation and leaves no new layer.
+
+The supplied endpoint invert math, green segments and red vertical drops are
+retained. The exact original upload remains under UPLOADED-REVISIONS.
 
 This is a SOURCE UPDATE KIT, not a compiled DLL or installer. Apply it to the
 complete CE Tools source repository, then rebuild/install and restart Civil 3D:
@@ -76,7 +84,7 @@ Native Civil 3D drawing validation is still needed.
 '''
 files['READ-ME-2026-12-04.md']=readme.encode();files['README-FIRST.txt']=readme.encode()+b'\n--- PREVIOUS KIT NOTES ---\n'+files['README-FIRST.txt']
 files['CHANGELOG.txt']=readme.encode()+b'\n'+files.get('CHANGELOG.txt',b'')
-manifest=json.loads(files['MANIFEST.json']);manifest['command_update_date']='2026-12-04';manifest['github_base_commit']=subprocess.check_output(['git','rev-parse','HEAD'],cwd=repo,text=True).strip()
+manifest=json.loads(files['MANIFEST.json']);manifest['command_update_date']='2026-12-06';manifest['github_base_commit']=subprocess.check_output(['git','rev-parse','HEAD'],cwd=repo,text=True).strip()
 manifest['source_validation']='Shared invert commands: Civil 3D 2024 API compile, geometry and Windows popup regressions. Native Civil 3D drawing testing pending.'
 manifest['original_pipe_invert_upload_sha256']=hashlib.sha256(original).hexdigest()
 updates={x['target']:x for x in manifest['command_updates']}

@@ -11,16 +11,23 @@ with zipfile.ZipFile(p) as z:
   assert not path.is_absolute() and '..' not in path.parts
  hashes=json.loads(z.read('SHA256-2026-12-04.json'))
  for name,expected in hashes.items():assert hashlib.sha256(z.read(name)).hexdigest()==expected,name
- for name in ['PipeInvertCommands.cs','PipeInvertDialog.cs','InvertProfileGeometry.cs','SewerPipeConnections.cs','PipeInvertProfilePolylineCommands.cs']:
+ for name in ['PipeInvertCommands.cs','PipeInvertDialog.cs','InvertProfileGeometry.cs','SewerPipeConnections.cs','PipeInvertProfilePolylineCommands.cs','PipeInvertProfileScope.cs']:
   assert z.read('COMMAND-UPDATES/'+name).decode('utf-8-sig').replace('\r\n','\n')==(root/'src/CE.Tools.Civil3D'/name).read_text(encoding='utf-8-sig'),name
  original=z.read('UPLOADED-REVISIONS/2026-12-04/PipeInvertProfilePolylineCommands.cs')
  assert hashlib.sha256(original).hexdigest()==json.loads(z.read('MANIFEST.json'))['original_pipe_invert_upload_sha256']
- # Verify the supplied backend is used directly, not a forwarding alias.
- ref=original.decode('utf-8-sig').replace('\r\n','\n')
+ # Keep the supplied invert/output semantics while allowing eligibility fixes.
  active=(root/'src/CE.Tools.Civil3D/PipeInvertProfilePolylineCommands.cs').read_text(encoding='utf-8-sig')
- start='            int pipeCount = 0, dropCount = 0, skipped = 0;'
- end='        private static void AddLevel'
- assert ref[ref.index(start):ref.index(end)]==active[active.index(start):active.index(end)], 'Supplied drawing algorithm was changed'
+ for fragment in ['pipe.StartPoint.Z - pipe.InnerHeight * 0.5',
+                  'pipe.EndPoint.Z - pipe.InnerHeight * 0.5',
+                  'pline.ColorIndex = 3;', 'drop.ColorIndex = 1;',
+                  'AddLevel(structureLevels, pipe.StartStructureId, startInvert)',
+                  'AddLevel(structureLevels, pipe.EndStructureId, endInvert)',
+                  'levels[0], lower = levels[levels.Count - 1]',
+                  'new Point2d(xt, yt)', 'new Point2d(xb, yb)']:
+  assert fragment in active, 'Supplied invert/output semantics missing: '+fragment
+ assert 'PipeInvertProfileScope.MatchesView' in active
+ assert 'PipeInvertProfileScope.ResolvePipes' in active
+ assert 'GetProfileViewsDisplayingMe' in active
  assert 'DrawSeparateProfile' not in active
  for name in ['PipeInvertCommands.cs','PluginEntry.cs','FinalSewerProductionCommands.cs']:
   text=(root/'src/CE.Tools.Civil3D'/name).read_text(encoding='utf-8-sig')
@@ -29,4 +36,4 @@ with zipfile.ZipFile(p) as z:
  with tempfile.TemporaryDirectory() as work:
   z.extractall(work)
   subprocess.run([sys.executable,str(pathlib.Path(work)/'APPLY-CE-TOOLS-UPDATE.py'),str(root),'--check'],check=True)
-print('Pipe invert source kit: CRC, 68 SHA-256 checks, active source parity, exact upload and idempotent installer passed.')
+print(f'Pipe invert source kit: CRC, {len(hashes)} SHA-256 checks, active source parity, original upload and idempotent installer passed.')

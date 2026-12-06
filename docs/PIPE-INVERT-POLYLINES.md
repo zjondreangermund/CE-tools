@@ -13,12 +13,31 @@ and Final Sewer Production / Existing Network Maintenance.
 The updated source kit is `downloads/CE-Tools-Production-Sewer-Refresh-Menu-UPDATED.zip`.
 Apply its updater to the complete repository, rebuild/install and restart Civil 3D.
 
+## Long-section coverage fix (6 December 2026)
+
+The previous drawing loop silently discarded pipes whose reference alignment
+was missing or differed from the checked profile view, even when Civil 3D
+actually displayed them there. It could report recognized parts followed by
+zero output and zero skipped. Actual `GetProfileViewsDisplayingMe()` membership
+now takes priority. Reference alignment is used only when membership is empty
+or unavailable; membership in a different view never authorizes drawing here.
+
+Selecting a structure now adds its directly connected pipes and deduplicates
+pipes also selected directly or through labels. It does not traverse the whole
+network. Structure centres remain the endpoint locations; an unconnected end
+uses the pipe endpoint XY. Invert elevation math and drop colours are retained.
+Each checked view reports matched pipes, segments, drops, parts outside its
+scope and projection failures. Failed native point conversions are rejected
+with pipe/structure handles and a reason. A zero-output run shows a themed
+explanation and rolls back the unused output layer.
+
 # Pipe invert polylines
 
 `CE_DRAWPIPEINVERTS` is removed from registration and menus. The remaining
 profile drawing command is `CE_PIPEINVERTPROFILE`, using the supplied file's
-pipe filtering, endpoint-invert calculation, per-pipe green segments and red
-vertical-drop creation directly. Only its settings/selection UI is shared.
+endpoint-invert calculation, per-pipe green segments and red vertical-drop
+creation. Settings/selection use the shared popup. Long-section eligibility
+uses actual display membership, as described below.
 
 `CE_UPDATEPIPEINVERTS` updates the actual Civil 3D gravity network from selected
 target polylines, across multiple profile views. Both commands are in Production
@@ -93,7 +112,8 @@ geometry constraints, especially at wall-offset connections.
 ## Validation
 
 - `dotnet run --project tests/CE.Tools.PipeInverts.Tests`: geometry, outside-grid
-  transforms, clipping, tolerance and mixed-reference selection checks.
+  transforms, clipping, tolerance, mixed-reference selection, displayed-view
+  membership precedence and structure-to-pipe expansion checks.
 - `dotnet build tests/CE.Tools.PipeInverts.ApiCompile.Tests`: Civil 3D 2024
   API compile check, including the popup controls.
 - `dotnet run --project tests/CE.Tools.PipeInverts.Ui.Tests` (Windows): exercises
