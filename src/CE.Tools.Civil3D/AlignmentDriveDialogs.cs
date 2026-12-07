@@ -72,7 +72,7 @@ namespace CETools.Civil3D
             profile.Items.Clear(); profile.Items.Add(new DriveChoice { Key = -1, Name = "Use road surface elevations" });
             var chosen = alignment.SelectedItem as DriveChoice;
             if (chosen != null) foreach (var item in chosen.Profiles) profile.Items.Add(item);
-            var found = profile.Items.Cast<DriveChoice>().FirstOrDefault(p => p.Key == options.Profile);
+            var found = profile.Items.Cast<DriveChoice>().FirstOrDefault(p => p.Key == options.Profile && (p.Key >= 0 || options.Surface >= 0));
             profile.SelectedItem = found ?? (profile.Items.Count > 1 ? profile.Items[1] : profile.Items[0]);
             SetRange();
         }
