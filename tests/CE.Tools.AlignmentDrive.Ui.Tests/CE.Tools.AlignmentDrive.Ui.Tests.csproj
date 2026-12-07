@@ -1,0 +1,3 @@
+<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0-windows</TargetFramework><UseWindowsForms>true</UseWindowsForms><EnableWindowsTargeting>true</EnableWindowsTargeting><ImplicitUsings>enable</ImplicitUsings></PropertyGroup><ItemGroup>
+<Compile Include="../../src/CE.Tools.Civil3D/AlignmentDriveDialogs.cs" Link="AlignmentDriveDialogs.cs"/><Compile Include="../../src/CE.Tools.Civil3D/AlignmentDriveMath.cs" Link="AlignmentDriveMath.cs"/><Compile Include="../../src/CE.Tools.Civil3D/CeWinFormsTheme.cs" Link="CeWinFormsTheme.cs"/>
+</ItemGroup></Project>

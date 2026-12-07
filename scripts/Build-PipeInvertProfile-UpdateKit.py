@@ -6,7 +6,7 @@ repo=pathlib.Path(__file__).resolve().parents[1];source=repo/'src/CE.Tools.Civil
 with zipfile.ZipFile(a.base_zip) as z:
  if z.testzip():raise RuntimeError('Base archive is damaged')
  files={name:z.read(name) for name in z.namelist() if not name.endswith('/')}
-new_names=['PipeInvertProfilePolylineCommands.cs','PipeInvertCommands.cs','PipeInvertDialog.cs','InvertProfileGeometry.cs','SewerPipeConnections.cs','PipeInvertProfileScope.cs','ShadedPdfCommands.cs','ShadedPdfDialog.cs','ShadedPdfPolicy.cs','August11ProductionCentreCommands.cs']
+new_names=['PipeInvertProfilePolylineCommands.cs','PipeInvertCommands.cs','PipeInvertDialog.cs','InvertProfileGeometry.cs','SewerPipeConnections.cs','PipeInvertProfileScope.cs','ShadedPdfCommands.cs','ShadedPdfDialog.cs','ShadedPdfPolicy.cs','August11ProductionCentreCommands.cs','AlignmentDriveCommands.cs','AlignmentDriveDialogs.cs','AlignmentDriveMath.cs','AlignmentDriveScene.cs']
 for name in new_names:files['COMMAND-UPDATES/'+name]=(source/name).read_bytes()
 # Retain the newer main-branch paper fitting fix when applying the older kit.
 files['COMMAND-UPDATES/PaperSpaceMediaFitCommands.cs']=(source/'PaperSpaceMediaFitCommands.cs').read_bytes()
@@ -14,7 +14,7 @@ files['COMMAND-UPDATES/PaperSpaceMediaFitCommands.cs']=(source/'PaperSpaceMediaF
 key='COMMAND-UPDATES/FinalSewerProductionCommands.cs';text=files[key].decode('utf-8-sig')
 text=''.join(line for line in text.splitlines(keepends=True) if '"CE_DRAWPIPEINVERTS"' not in line)
 for line in (source/'FinalSewerProductionCommands.cs').read_text().splitlines():
- if any('"'+cmd+'"' in line for cmd in ['CE_PIPEINVERTPROFILE','CE_UPDATEPIPEINVERTS','CE_SHADEDPDF']):
+ if any('"'+cmd+'"' in line for cmd in ['CE_PIPEINVERTPROFILE','CE_UPDATEPIPEINVERTS','CE_SHADEDPDF','CE_ROADDRIVE']):
   cmd=line.split('", "')[1]
   if '"'+cmd+'"' not in text:
    marker='                new DisciplineWorkflowAction("CE-Update Existing Sewer Structure Intervals"'
@@ -36,9 +36,13 @@ if marker not in text:raise RuntimeError('Payload installation anchor missing')
 text=text.replace(marker,'    command_files += '+repr(tuple(new_names))+'\n'+marker,1)
 # Targeted ribbon insertion keeps newer/full PluginEntry source intact.
 marker="    update(path, text)\n\n    path = root / 'scripts' / 'Validate-RefreshAll.py'"
-lines=[line for line in (source/'PluginEntry.cs').read_text().splitlines() if 'Cmd(' in line and any('"'+c+' "' in line for c in ['CE_PIPEINVERTPROFILE','CE_UPDATEPIPEINVERTS','CE_SHADEDPDF'])]
+lines=[line for line in (source/'PluginEntry.cs').read_text().splitlines() if 'Cmd(' in line and any('"'+c+' "' in line for c in ['CE_PIPEINVERTPROFILE','CE_UPDATEPIPEINVERTS','CE_SHADEDPDF','CE_ROADDRIVE'])]
 block='''    # Integrate invert tools without replacing the full ribbon owner.
     text = ''.join(line for line in text.splitlines(keepends=True) if '"CE_DRAWPIPEINVERTS "' not in line)
+    if 'AlignmentDriveCommands.Initialize();' not in text:
+        text = text.replace('            DynamicRefreshContextMenu.Attach();', '            DynamicRefreshContextMenu.Attach();\\n            AlignmentDriveCommands.Initialize();', 1)
+    if 'AlignmentDriveCommands.Terminate();' not in text:
+        text = text.replace('            DynamicRefreshContextMenu.Detach();', '            AlignmentDriveCommands.Terminate();\\n            DynamicRefreshContextMenu.Detach();', 1)
     for command_line in REPLACEMENT_LINES:
         command = command_line.split(', ')[1]
         if command in text: continue
@@ -51,7 +55,19 @@ block='''    # Integrate invert tools without replacing the full ribbon owner.
 if marker not in text:raise RuntimeError('Ribbon integration anchor missing')
 text=text.replace(marker,block+marker,1);ast.parse(text);files[key]=text.encode()
 original=a.original_upload.read_bytes();files['UPLOADED-REVISIONS/2026-12-04/PipeInvertProfilePolylineCommands.cs']=original
-readme='''7 DECEMBER 2026 — CONCEPTUAL / REALISTIC PDF
+readme='''7 DECEMBER 2026 — ACTUAL-DESIGN REALISTIC DRIVE
+
+CE_ROADDRIVE opens an alignment-based drive in the actual Civil 3D model.
+Select an alignment and use CE Tools > Drive - CE Realistic on its shortcut
+menu, or enter CE_ROADDRIVE. Includes real design profile/surface selection,
+lane offset, driver/bonnet/passenger/truck/chase/side/aerial cameras, height,
+pan/orbit/zoom, playback/speed/reverse/scrubbing and Day/Night with Town, City,
+Rural town, Informal, Industrial, Residential and Highway settings. Optional
+context and vehicle graphics are temporary and are removed on closing.
+No generic road replaces design geometry. Native rendering/performance testing
+is still required. See docs/ALIGNMENT-REALISTIC-DRIVE.md in the full source.
+
+7 DECEMBER 2026 — CONCEPTUAL / REALISTIC PDF
 
 CE_SHADEDPDF sets Conceptual or Realistic on model viewports in checked layouts
 and optionally exports one PDF per layout. Includes layout tick boxes, Select

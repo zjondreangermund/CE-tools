@@ -29,6 +29,7 @@ namespace CETools.Civil3D
             ViewportTextUprightManager.Initialize();
 #endif
             DynamicRefreshContextMenu.Attach();
+            AlignmentDriveCommands.Initialize();
             ParkingNumberAutoRefreshManager.Initialize();
             WaterSewerCostAutoRefreshManager.Initialize();
             LinkedTableAutoRefreshManager.Initialize();
@@ -51,6 +52,7 @@ namespace CETools.Civil3D
         public void Terminate()
         {
             AcApplication.Idle -= OnApplicationIdle;
+            AlignmentDriveCommands.Terminate();
             DynamicRefreshContextMenu.Detach();
             ProductionWorkflowRibbonBuilder.Detach();
             UniversalDynamicRefreshManager.Terminate();
@@ -289,6 +291,7 @@ namespace CETools.Civil3D
                         Cmd("Create Road Corridors", "CE_ROADCORRIDORS ", "Create one source-preserving corridor for each CE road alignment/profile pair."),
                         Cmd("Complete Road Corridors", "CE_ROADCORRIDORCOMPLETE ", "Apply supported regions, frequencies, targets, surfaces, boundaries, visibility and automatic rebuild settings."),
                         Cmd("Merge CE Road / Final Surfaces", "CE_ROADSURFACEMERGE ", "Create CE Top All, CE Bottom All or CE Final Surface from selected road and grading surfaces."),
+                        Cmd("Drive Actual Road Design", "CE_ROADDRIVE ", "Realistic alignment drive on the actual model with camera controls, day/night and optional context themes."),
                         Cmd("Road Production Information", "CE_ROADPRODUCTIONINFO ", "Review road alignments, profiles, corridors and styles."),
                         Cmd("Road BOQ", "CE_BOQROAD ", "Create the road bill of quantities."),
                         Cmd("Road Design Report", "CE_REPORTROAD ", "Generate the road design report."))));
