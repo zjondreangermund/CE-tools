@@ -11,8 +11,9 @@ with zipfile.ZipFile(p) as z:
   assert not path.is_absolute() and '..' not in path.parts
  hashes=json.loads(z.read('SHA256-2026-12-04.json'))
  for name,expected in hashes.items():assert hashlib.sha256(z.read(name)).hexdigest()==expected,name
- for name in ['PipeInvertCommands.cs','PipeInvertDialog.cs','InvertProfileGeometry.cs','SewerPipeConnections.cs','PipeInvertProfilePolylineCommands.cs','PipeInvertProfileScope.cs','ShadedPdfCommands.cs','ShadedPdfDialog.cs','ShadedPdfPolicy.cs','August11ProductionCentreCommands.cs','AlignmentDriveCommands.cs','AlignmentDriveDialogs.cs','AlignmentDriveMath.cs','AlignmentDriveScene.cs']:
+ for name in ['PipeInvertCommands.cs','PipeInvertDialog.cs','InvertProfileGeometry.cs','SewerPipeConnections.cs','PipeInvertProfilePolylineCommands.cs','PipeInvertProfileScope.cs','ShadedPdfCommands.cs','ShadedPdfDialog.cs','ShadedPdfPolicy.cs','August11ProductionCentreCommands.cs','AlignmentDriveCommands.cs','AlignmentDriveDialogs.cs','AlignmentDriveMath.cs','AlignmentDriveScene.cs','FeatureLineDensifyCommands.cs','FeatureLineDensifyGeometry.cs','FeatureLineIntervalPlanner.cs']:
   assert z.read('COMMAND-UPDATES/'+name).decode('utf-8-sig').replace('\r\n','\n')==(root/'src/CE.Tools.Civil3D'/name).read_text(encoding='utf-8-sig'),name
+ assert z.read('SCRIPT-UPDATES/Validate-October27CircleCentresAndFeatureLineIntervals.py').decode('utf-8-sig').replace('\r\n','\n')==(root/'scripts/Validate-October27CircleCentresAndFeatureLineIntervals.py').read_text(encoding='utf-8-sig')
  original=z.read('UPLOADED-REVISIONS/2026-12-04/PipeInvertProfilePolylineCommands.cs')
  assert hashlib.sha256(original).hexdigest()==json.loads(z.read('MANIFEST.json'))['original_pipe_invert_upload_sha256']
  # Keep the supplied invert/output semantics while allowing eligibility fixes.

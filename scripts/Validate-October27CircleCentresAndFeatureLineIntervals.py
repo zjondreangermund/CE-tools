@@ -24,8 +24,14 @@ assert 'out geometryRejected, UsesAllMidpoints(generationMode)' in setting
 assert 'string.Equals(kind, "CIRCLE CENTER"' in setting
 assert 'kind.IndexOf("MIDPOINT"' in setting
 assert 'CE_DENSIFYFEATURELINES' in densify
-assert 'InsertPIPoint(targets[i])' in densify
-assert 'InsertElevationPoint(targets[i])' in densify
+native = (root / "src/CE.Tools.Civil3D/FeatureLineDensifyGeometry.cs").read_text(encoding="utf-8")
+assert "line.InsertPIPoint(target.Point)" in native
+assert "line.InsertElevationPoint(target.Point)" in native
+assert "line.DeleteElevationPoint(target.Point)" in native
+assert "FeatureLineIntervalPlanner.Targets" in native
+assert "Vector3d.ZAxis, false" in native
+assert "line.GetPointAtDist" not in native
+assert "RestoreBulge" in native
 assert 'settings.AddPositiveDouble("Interval"' in densify
 assert 'DisciplineWorkflowDialogs.Confirm' in densify
 assert densify.count('public void Execute()') == 1
