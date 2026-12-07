@@ -46,6 +46,7 @@ namespace CETools.Civil3D
             if (selection.Status != PromptStatus.OK || selection.Value == null) return;
             var plans = new List<FeatureLineDensifyGeometry>();
             int skipped = 0, eligible = 0;
+            bool committed = false;
             try
             {
                 using (var tr = document.Database.TransactionManager.StartTransaction())
@@ -81,13 +82,13 @@ namespace CETools.Civil3D
                         catch (System.Exception ex) { throw new InvalidOperationException("Feature line " + line.Handle + ": " + ex.Message, ex); }
                         if (plan.Count > 0) changed++;
                     }
-                    tr.Commit();
+                    tr.Commit(); committed = true;
                 }
                 editor.Regen();
                 editor.WriteMessage("\nCE_DENSIFYFEATURELINES completed. Feature lines changed={0}; new {1}={2}; promoted elevation points={3}; skipped={4}; horizontal interval={5:G} m.",
                     changed, piVertices ? "PI vertices" : "elevation points", changes - promoted, promoted, skipped, metres);
             }
-            catch (System.Exception ex) { editor.WriteMessage("\nCE_DENSIFYFEATURELINES stopped; no densification changes were committed: " + ex.Message); }
+            catch (System.Exception ex) { editor.WriteMessage((committed ? "\nCE_DENSIFYFEATURELINES changes were committed; display refresh failed: " : "\nCE_DENSIFYFEATURELINES stopped; no densification changes were committed: ") + ex.Message); }
             finally { foreach (var plan in plans) plan.Dispose(); }
         }
         private static bool IsEditable(Transaction transaction, CivilFeatureLine line)
