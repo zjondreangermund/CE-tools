@@ -234,6 +234,7 @@ namespace CETools.Civil3D
                 Action("Water Sheets - Import Layouts", "CE_IMPORTSHEETS", "Import selected paper-space layouts and their viewport content from another drawing.", "06 DELIVER"),
                 Action("Valve / Hydrant Review", "CE_WATERPLACE", "Place linked valve and hydrant review markers/assets.", "05 COMPLETE"),
                 Action("Setting-Out", "CE_VERTEXSETTINGOUT", "Create linked water setting-out and leaders.", "05 COMPLETE"),
+                Action("Conceptual / Realistic PDF", "CE_SHADEDPDF", "Set layout viewport styles and export colour shaded PDFs.", "06 DELIVER"),
                 Action("Paper Space Black and White", "CE_PAPERMONO", "Match paper-space layout appearance to monochrome plot preview without changing entity colours.", "06 DELIVER"),
                 Action("BOQ", "CE_BOQWATER", "Create linked water quantities.", "05 COMPLETE"),
                 Action("Water Supplementary", "CE_WATERFIELDSUPPLEMENTARY", "Open water-specific field and supplementary utilities.", "05 COMPLETE"),

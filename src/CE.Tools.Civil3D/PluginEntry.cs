@@ -314,6 +314,7 @@ namespace CETools.Civil3D
                         Cmd("Clear Project Information", "CE_PROJECTCLEAR ", "Clear project metadata after confirmation and keep a recoverable backup."),
                         Cmd("Restore Cleared Information", "CE_PROJECTRESTORE ", "Restore the values saved before the last project clear."),
                         Cmd("Drawing and Client Books", "CE_BOOKTOOLS ", "Open drawing-book/client-book production from any discipline."),
+                        Cmd("Conceptual / Realistic PDF", "CE_SHADEDPDF ", "Set paper-space viewport display and export shaded PDFs from checked layouts."),
                         Cmd("PDF to DWG", "CE_PDFTODWG ", "Create a new DWG from a selected PDF page using AutoCAD native PDFIMPORT.")),
                     Menu(
                         "CE_TOOLS_COORDSYS_MENU",

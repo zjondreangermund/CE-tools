@@ -6,7 +6,7 @@ repo=pathlib.Path(__file__).resolve().parents[1];source=repo/'src/CE.Tools.Civil
 with zipfile.ZipFile(a.base_zip) as z:
  if z.testzip():raise RuntimeError('Base archive is damaged')
  files={name:z.read(name) for name in z.namelist() if not name.endswith('/')}
-new_names=['PipeInvertProfilePolylineCommands.cs','PipeInvertCommands.cs','PipeInvertDialog.cs','InvertProfileGeometry.cs','SewerPipeConnections.cs','PipeInvertProfileScope.cs']
+new_names=['PipeInvertProfilePolylineCommands.cs','PipeInvertCommands.cs','PipeInvertDialog.cs','InvertProfileGeometry.cs','SewerPipeConnections.cs','PipeInvertProfileScope.cs','ShadedPdfCommands.cs','ShadedPdfDialog.cs','ShadedPdfPolicy.cs','August11ProductionCentreCommands.cs']
 for name in new_names:files['COMMAND-UPDATES/'+name]=(source/name).read_bytes()
 # Retain the newer main-branch paper fitting fix when applying the older kit.
 files['COMMAND-UPDATES/PaperSpaceMediaFitCommands.cs']=(source/'PaperSpaceMediaFitCommands.cs').read_bytes()
@@ -14,7 +14,7 @@ files['COMMAND-UPDATES/PaperSpaceMediaFitCommands.cs']=(source/'PaperSpaceMediaF
 key='COMMAND-UPDATES/FinalSewerProductionCommands.cs';text=files[key].decode('utf-8-sig')
 text=''.join(line for line in text.splitlines(keepends=True) if '"CE_DRAWPIPEINVERTS"' not in line)
 for line in (source/'FinalSewerProductionCommands.cs').read_text().splitlines():
- if any('"'+cmd+'"' in line for cmd in ['CE_PIPEINVERTPROFILE','CE_UPDATEPIPEINVERTS']):
+ if any('"'+cmd+'"' in line for cmd in ['CE_PIPEINVERTPROFILE','CE_UPDATEPIPEINVERTS','CE_SHADEDPDF']):
   cmd=line.split('", "')[1]
   if '"'+cmd+'"' not in text:
    marker='                new DisciplineWorkflowAction("CE-Update Existing Sewer Structure Intervals"'
@@ -36,7 +36,7 @@ if marker not in text:raise RuntimeError('Payload installation anchor missing')
 text=text.replace(marker,'    command_files += '+repr(tuple(new_names))+'\n'+marker,1)
 # Targeted ribbon insertion keeps newer/full PluginEntry source intact.
 marker="    update(path, text)\n\n    path = root / 'scripts' / 'Validate-RefreshAll.py'"
-lines=[line for line in (source/'PluginEntry.cs').read_text().splitlines() if 'Cmd(' in line and any('"'+c+' "' in line for c in ['CE_PIPEINVERTPROFILE','CE_UPDATEPIPEINVERTS'])]
+lines=[line for line in (source/'PluginEntry.cs').read_text().splitlines() if 'Cmd(' in line and any('"'+c+' "' in line for c in ['CE_PIPEINVERTPROFILE','CE_UPDATEPIPEINVERTS','CE_SHADEDPDF'])]
 block='''    # Integrate invert tools without replacing the full ribbon owner.
     text = ''.join(line for line in text.splitlines(keepends=True) if '"CE_DRAWPIPEINVERTS "' not in line)
     for command_line in REPLACEMENT_LINES:
@@ -51,7 +51,17 @@ block='''    # Integrate invert tools without replacing the full ribbon owner.
 if marker not in text:raise RuntimeError('Ribbon integration anchor missing')
 text=text.replace(marker,block+marker,1);ast.parse(text);files[key]=text.encode()
 original=a.original_upload.read_bytes();files['UPLOADED-REVISIONS/2026-12-04/PipeInvertProfilePolylineCommands.cs']=original
-readme='''6 DECEMBER 2026 — PIPE INVERT PROFILE LONG-SECTION FIX
+readme='''7 DECEMBER 2026 — CONCEPTUAL / REALISTIC PDF
+
+CE_SHADEDPDF sets Conceptual or Realistic on model viewports in checked layouts
+and optionally exports one PDF per layout. Includes layout tick boxes, Select
+all/Clear all, PDF PC3 choice, 150/300/600 DPI, output-folder Browse and colour
+plot-style control. Uncheck PDF export to update the layout display only.
+Existing paper dimensions/orientation and viewport scales/positions are kept.
+Existing PDFs are protected by numbered filenames. Native DWG/PDF validation
+is still required. See docs/SHADED-LAYOUT-PDF.md in the complete source.
+
+6 DECEMBER 2026 — PIPE INVERT PROFILE LONG-SECTION FIX
 
 CE_PIPEINVERTPROFILE draws individual green pipe invert polylines and red
 vertical drop connectors at structure centres, on CE-PIPE-INVERT-PROFILE
@@ -84,8 +94,8 @@ Native Civil 3D drawing validation is still needed.
 '''
 files['READ-ME-2026-12-04.md']=readme.encode();files['README-FIRST.txt']=readme.encode()+b'\n--- PREVIOUS KIT NOTES ---\n'+files['README-FIRST.txt']
 files['CHANGELOG.txt']=readme.encode()+b'\n'+files.get('CHANGELOG.txt',b'')
-manifest=json.loads(files['MANIFEST.json']);manifest['command_update_date']='2026-12-06';manifest['github_base_commit']=subprocess.check_output(['git','rev-parse','HEAD'],cwd=repo,text=True).strip()
-manifest['source_validation']='Shared invert commands: Civil 3D 2024 API compile, geometry and Windows popup regressions. Native Civil 3D drawing testing pending.'
+manifest=json.loads(files['MANIFEST.json']);manifest['command_update_date']='2026-12-07';manifest['github_base_commit']=subprocess.check_output(['git','rev-parse','HEAD'],cwd=repo,text=True).strip()
+manifest['source_validation']='Shaded PDF: AutoCAD 2024 API compile, paper/name policy and Windows popup regressions. Shared invert commands: Civil 3D 2024 API compile, geometry and Windows popup regressions. Native Civil 3D drawing testing pending.'
 manifest['original_pipe_invert_upload_sha256']=hashlib.sha256(original).hexdigest()
 updates={x['target']:x for x in manifest['command_updates']}
 for name in new_names:
