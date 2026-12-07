@@ -6,7 +6,7 @@ repo=pathlib.Path(__file__).resolve().parents[1];source=repo/'src/CE.Tools.Civil
 with zipfile.ZipFile(a.base_zip) as z:
  if z.testzip():raise RuntimeError('Base archive is damaged')
  files={name:z.read(name) for name in z.namelist() if not name.endswith('/')}
-new_names=['PipeInvertProfilePolylineCommands.cs','PipeInvertCommands.cs','PipeInvertDialog.cs','InvertProfileGeometry.cs','SewerPipeConnections.cs','PipeInvertProfileScope.cs','ShadedPdfCommands.cs','ShadedPdfDialog.cs','ShadedPdfPolicy.cs','August11ProductionCentreCommands.cs','AlignmentDriveCommands.cs','AlignmentDriveDialogs.cs','AlignmentDriveMath.cs','AlignmentDriveScene.cs']
+new_names=['PipeInvertProfilePolylineCommands.cs','PipeInvertCommands.cs','PipeInvertDialog.cs','InvertProfileGeometry.cs','SewerPipeConnections.cs','PipeInvertProfileScope.cs','ShadedPdfCommands.cs','ShadedPdfDialog.cs','ShadedPdfPolicy.cs','August11ProductionCentreCommands.cs','AlignmentDriveCommands.cs','AlignmentDriveDialogs.cs','AlignmentDriveMath.cs','AlignmentDriveScene.cs','FeatureLineDensifyCommands.cs','FeatureLineDensifyGeometry.cs','FeatureLineIntervalPlanner.cs']
 for name in new_names:files['COMMAND-UPDATES/'+name]=(source/name).read_bytes()
 # Retain the newer main-branch paper fitting fix when applying the older kit.
 files['COMMAND-UPDATES/PaperSpaceMediaFitCommands.cs']=(source/'PaperSpaceMediaFitCommands.cs').read_bytes()
@@ -52,10 +52,23 @@ block='''    # Integrate invert tools without replacing the full ribbon owner.
         if anchor is None: raise ValueError('Production ribbon anchor missing for invert tools')
         text = text.replace(anchor, command_line + '\\n' + anchor, 1)
 '''.replace('REPLACEMENT_LINES',repr(lines))
+validator_name='Validate-October27CircleCentresAndFeatureLineIntervals.py'
+files['SCRIPT-UPDATES/'+validator_name]=(repo/'scripts'/validator_name).read_bytes()
+block += "    update(root / 'scripts' / "+repr(validator_name)+", (Path(__file__).resolve().parent / 'SCRIPT-UPDATES' / "+repr(validator_name)+").read_text(encoding='utf-8-sig'))\n"
 if marker not in text:raise RuntimeError('Ribbon integration anchor missing')
 text=text.replace(marker,block+marker,1);ast.parse(text);files[key]=text.encode()
 original=a.original_upload.read_bytes();files['UPLOADED-REVISIONS/2026-12-04/PipeInvertProfilePolylineCommands.cs']=original
-readme='''7 DECEMBER 2026 — ACTUAL-DESIGN REALISTIC DRIVE
+readme='''7 DECEMBER 2026 — FEATURE-LINE PI INTERVAL FIX
+
+CE_DENSIFYFEATURELINES now uses explicit horizontal arc chainage and typed
+PI-point detection. Elevation-only points at requested PI grid positions are
+promoted at their original XYZ instead of silently skipped. Supports drawing
+unit conversion and verifies native points, relative elevations and arc bulges
+before committing. Existing off-grid points remain; the last remainder may be
+shorter. Native Civil 3D validation on the affected drawing is still required.
+See docs/FEATURE-LINE-PI-INTERVALS.md in the complete source.
+
+7 DECEMBER 2026 — ACTUAL-DESIGN REALISTIC DRIVE
 
 CE_ROADDRIVE opens an alignment-based drive in the actual Civil 3D model.
 Select an alignment and use CE Tools > Drive - CE Realistic on its shortcut
