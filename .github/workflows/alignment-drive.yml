@@ -1,0 +1,18 @@
+name: Alignment realistic drive
+on:
+  push:
+    paths: ['src/CE.Tools.Civil3D/AlignmentDrive*.cs', 'tests/CE.Tools.AlignmentDrive*/**', '.github/workflows/alignment-drive.yml']
+  pull_request:
+    paths: ['src/CE.Tools.Civil3D/AlignmentDrive*.cs', 'tests/CE.Tools.AlignmentDrive*/**', '.github/workflows/alignment-drive.yml']
+  workflow_dispatch:
+jobs:
+  drive:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet run --project tests/CE.Tools.AlignmentDrive.Tests
+      - run: dotnet build tests/CE.Tools.AlignmentDrive.ApiCompile.Tests
+      - run: dotnet run --project tests/CE.Tools.AlignmentDrive.Ui.Tests
