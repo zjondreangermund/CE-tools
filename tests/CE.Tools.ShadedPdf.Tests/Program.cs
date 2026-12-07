@@ -1,0 +1,22 @@
+using CETools.Civil3D;
+int checks = 0;
+void Check(bool value, string why) { if (!value) throw new Exception(why); checks++; }
+Check(ShadedPdfPolicy.SamePaper(841, 594, 841, 594), "A1 exact match");
+Check(ShadedPdfPolicy.SamePaper(841, 594, 841.01, 593.99), "Allow plotter rounding");
+Check(!ShadedPdfPolicy.SamePaper(841, 594, 594, 841), "Swapped media must not rotate a saved sheet");
+Check(!ShadedPdfPolicy.SamePaper(841, 594, 420, 297), "Never shrink A1 to A3");
+Check(!ShadedPdfPolicy.SamePaper(0, 594, 0, 594), "Unconfigured media rejected");
+Check(!ShadedPdfPolicy.SamePaper(double.NaN, 594, 841, 594), "Nonfinite media rejected");
+Check(!ShadedPdfPolicy.SamePaper(841, double.PositiveInfinity, 841, double.PositiveInfinity), "Infinite media rejected");
+Check(ShadedPdfPolicy.SafeName("Road / Sheet:01?*") == "Road _ Sheet_01__", "Windows-invalid path characters sanitized");
+Check(ShadedPdfPolicy.SafeName("... ") == "Sheet", "Blank dot-only names have a fallback");
+Check(ShadedPdfPolicy.SafeName("CON") == "_CON", "Device names escaped");
+Check(ShadedPdfPolicy.SafeName("nul.pdf") == "_nul.pdf", "Device names with extensions escaped");
+Check(ShadedPdfPolicy.SafeName(new string('A', 100)).Length == 70, "Long layout names bounded");
+var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "roads-layout1-conceptual.PDF" };
+Check(ShadedPdfPolicy.ReserveName("Roads", "Layout1", "Conceptual", used) == "Roads-Layout1-Conceptual-2.pdf", "Keep an existing PDF despite case differences");
+Check(ShadedPdfPolicy.ReserveName("Roads", "Layout1", "Conceptual", used) == "Roads-Layout1-Conceptual-3.pdf", "Keep multiple outputs unique");
+string first = ShadedPdfPolicy.ReserveName("Roads", "A/B", "Realistic", used);
+string second = ShadedPdfPolicy.ReserveName("Roads", "A:B", "Realistic", used);
+Check(first != second, "Distinct layout names colliding after sanitizing stay distinct");
+Console.WriteLine($"Shaded PDF policy: {checks} checks passed.");
