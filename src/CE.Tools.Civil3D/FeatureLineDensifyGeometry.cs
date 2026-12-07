@@ -38,9 +38,9 @@ namespace CETools.Civil3D
                 for (int i = 0; i < points.Count; i++)
                 {
                     double station = Station(plan, points[i]);
-                    bool relative = line.IsElevationRelativeToSurface(i);
+                    bool relative = line.IsElevationRelativeToSurface(points[i]);
                     original.Add(new OriginalPoint { Point = points[i], Station = station, IsPi = FeatureLineIntervalPlanner.Nearest(sortedPi, station, Tolerance) >= 0,
-                        Relative = relative, RelativeElevation = relative ? line.GetPointRelativeElevation(i) : points[i].Z });
+                        Relative = relative, RelativeElevation = relative ? line.GetPointRelativeElevation(points[i]) : points[i].Z });
                 }
                 var input = original.Select((p, i) => new FeatureLineIntervalPoint { Station = p.Station, IsPi = p.IsPi, Index = i });
                 foreach (var target in FeatureLineIntervalPlanner.Targets(plan.Length, interval, Tolerance, input, piMode))
@@ -116,10 +116,10 @@ namespace CETools.Civil3D
                     if (found < 0) throw new InvalidOperationException("An original feature-line point was lost.");
                     int index = allStations[found].Index;
                     // Restore the original relative elevation state of promoted
-                    // points after all insertions, using fresh AllPoints indices.
-                    bool relative = line.IsElevationRelativeToSurface(index);
-                    if (relative != point.Relative || (relative && Math.Abs(line.GetPointRelativeElevation(index) - point.RelativeElevation) > Tolerance))
-                        line.SetPointRelativeElevation(index, point.Relative, point.Relative ? point.RelativeElevation : point.Point.Z);
+                    // points after all insertions, using freshly read native point coordinates.
+                    bool relative = line.IsElevationRelativeToSurface(all[index]);
+                    if (relative != point.Relative || (relative && Math.Abs(line.GetPointRelativeElevation(all[index]) - point.RelativeElevation) > Tolerance))
+                        line.SetPointRelativeElevation(all[index], point.Relative, point.Relative ? point.RelativeElevation : point.Point.Z);
                 }
                 all = ReadPoints(line, "AllPoints");
                 finalPis = ReadPoints(line, "PIPoint");
@@ -127,7 +127,7 @@ namespace CETools.Civil3D
                 {
                     int found = FeatureLineIntervalPlanner.Nearest(allStations, point.Station, Tolerance);
                     int index = allStations[found].Index;
-                    if (all[index].DistanceTo(point.Point) > Tolerance || line.IsElevationRelativeToSurface(index) != point.Relative)
+                    if (all[index].DistanceTo(point.Point) > Tolerance || line.IsElevationRelativeToSurface(all[index]) != point.Relative)
                         throw new InvalidOperationException("An original feature-line point or elevation state changed.");
                     if (point.IsPi && FeatureLineIntervalPlanner.Nearest(piStations, point.Station, Tolerance) < 0)
                         throw new InvalidOperationException("An original PI point was lost.");
