@@ -48,7 +48,7 @@ namespace CETools.Civil3D
                     new DisciplineWorkflowAction(
                         "Apply sewer plan label presentation",
                         "CE_PIPELABELPRESENTATION",
-                        "Apply selected Civil label styles, remove dragged-state markers, show the flow arrow and keep pipe/structure labels close and plan-readable.",
+                        "Apply selected Civil label styles and keep unplaced labels plan-readable while preserving manually dragged or pinned labels.",
                         "02 Sewer labels"),
                     new DisciplineWorkflowAction(
                         "Apply profile band sets in batch",
@@ -619,6 +619,24 @@ namespace CETools.Civil3D
 
     internal static class SewerPlanLabelRuntimeManager
     {
+        // Civil 3D owns manually placed labels. Never infer placement from
+        // distance to a pipe midpoint; a long leader is a valid user edit.
+        internal static bool IsUserPlaced(object label)
+        {
+            if (label == null) return true;
+            try
+            {
+                var dragged = label.GetType().GetProperty("Dragged");
+                if (dragged == null || dragged.PropertyType != typeof(bool) || !dragged.CanRead)
+                    return true; // Unknown native label type: preserve it.
+                if ((bool)dragged.GetValue(label, null)) return true;
+                var pinned = label.GetType().GetProperty("Pinned");
+                return pinned != null && pinned.CanRead && pinned.PropertyType == typeof(bool) &&
+                    (bool)pinned.GetValue(label, null);
+            }
+            catch { return true; } // Never risk moving an unreadable native label.
+        }
+
         internal static SewerPlanLabelRuntimeResult Apply(Document document)
         {
             var result = new SewerPlanLabelRuntimeResult();
@@ -700,6 +718,7 @@ namespace CETools.Civil3D
                                 "StructureLabel",
                                 StringComparison.OrdinalIgnoreCase) >= 0;
                             if (!pipeLabel && !structureLabel) continue;
+                            if (IsUserPlaced(label)) continue;
                             ObjectId styleId = pipeLabel ? pipeStyleId : structureStyleId;
                             SetObjectId(label, styleId, "StyleId", "LabelStyleId");
                             ClearTextOverrides(label);
@@ -731,7 +750,7 @@ namespace CETools.Civil3D
             object label,
             Transaction transaction)
         {
-            if (label == null || transaction == null) return;
+            if (label == null || transaction == null || IsUserPlaced(label)) return;
             ClearTextOverrides(label);
             ResetDraggedState(label);
             ObjectId featureId = ReadObjectId(
