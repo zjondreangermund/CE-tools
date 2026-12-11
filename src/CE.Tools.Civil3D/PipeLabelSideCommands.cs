@@ -34,6 +34,7 @@ namespace CETools.Civil3D
                 {
                     var label = tr.GetObject(id, OpenMode.ForRead);
                     if (label == null || label.GetType().Name != "PipeLabel") continue;
+                    if (SewerPlanLabelRuntimeManager.IsUserPlaced(label)) continue;
                     var parent = Read(label, "FeatureId") ?? Read(label, "PipeId");
                     if (selectedParts != null && (!(parent is ObjectId) || !selectedParts.Contains((ObjectId)parent))) continue;
                     object styleValue = Read(label, "StyleId");
@@ -50,6 +51,7 @@ namespace CETools.Civil3D
                         styles[styleId] = replacement;
                     }
                     if (replacement.IsNull) { skipped++; continue; }
+                    if (replacement == styleId) continue;
                     label.UpgradeOpen();
                     var property = label.GetType().GetProperty("StyleId");
                     if (property == null || !property.CanWrite) { skipped++; continue; }
