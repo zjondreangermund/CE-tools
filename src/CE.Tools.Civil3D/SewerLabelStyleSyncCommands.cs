@@ -188,6 +188,7 @@ namespace CETools.Civil3D
                                 "StructureLabel",
                                 StringComparison.OrdinalIgnoreCase) >= 0;
                             if (!isPipe && !isStructure) continue;
+                            if (SewerPlanLabelRuntimeManager.IsUserPlaced(value)) continue;
 
                             ObjectId target = isPipe
                                 ? pipeLabelStyleId
@@ -220,7 +221,8 @@ namespace CETools.Civil3D
                 }
 
                 document.Editor.Regen();
-                result.OverlapsMoved = ResolveOverlaps(document);
+                // Collision placement is an explicit CE_SEWLABELCLEAN action, not style sync.
+                result.OverlapsMoved = 0;
                 SewerPlanLabelRuntimeManager.Apply(document);
                 document.Editor.Regen();
             }

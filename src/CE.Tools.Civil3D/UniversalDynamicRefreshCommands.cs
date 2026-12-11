@@ -176,8 +176,12 @@ namespace CETools.Civil3D
                 catch { result.Warnings++; }
                 try { August11RoadNamingCurveCommands.SyncRoadNames(document, false); }
                 catch { result.Warnings++; }
-                try { SewerPlanLabelRuntimeManager.Apply(document); }
-                catch { result.Warnings++; }
+                // Never run label presentation / placement as an idle task.
+                if (!suppressUndoRecording)
+                {
+                    try { SewerPlanLabelRuntimeManager.Apply(document); }
+                    catch { result.Warnings++; }
+                }
                 try { ProfileViewBandRuntimeManager.RefreshAll(document); }
                 catch { result.Warnings++; }
                 try { result.SegmentLabelSources += DynamicSegmentLabelManager.RefreshAll(document); }
