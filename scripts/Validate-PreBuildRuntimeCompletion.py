@@ -133,6 +133,16 @@ for token in (
 ):
     require(runtime, token, "pipe and structure label presentation")
 
+# Dragged and pinned native network labels must remain authoritative.
+require(runtime, 'GetProperty("Dragged")', "native dragged-state detection")
+require(runtime, 'GetProperty("Pinned")', "native pin-state detection")
+require(runtime, "if (IsUserPlaced(label)) continue;\n                            ObjectId styleId", "protect placement before style assignment")
+require(runtime, "transaction == null || IsUserPlaced(label)", "protect direct label configuration")
+require(sewer_labels, "if (SewerPlanLabelRuntimeManager.IsUserPlaced(value)) continue;", "protect style synchronization")
+forbid(sewer_labels, "result.OverlapsMoved = ResolveOverlaps(document);", "implicit collision repositioning")
+require(source("PipeLabelSideCommands.cs"), "if (SewerPlanLabelRuntimeManager.IsUserPlaced(label)) continue;", "protect side layout")
+require(universal, "if (!suppressUndoRecording)\n                {\n                    try { SewerPlanLabelRuntimeManager.Apply(document); }", "manual-only universal label presentation")
+
 # Profile bands import/apply/link multiple styles, profiles and network sources.
 for token in (
     '"Primary"',
