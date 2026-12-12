@@ -309,6 +309,7 @@ namespace CETools.Civil3D
         {
             internal Span Span;
             internal double A, B, Deviation;
+            internal bool AutoConnection;
             internal Point3d Start, End;
         }
         private sealed class StructureChange
@@ -316,15 +317,77 @@ namespace CETools.Civil3D
             internal Structure Part;
             internal double Sump, Rim;
         }
+        private static double? JunctionTarget(Structure structure, IEnumerable<Target> targets, Transaction tr)
+        {
+            var values = new List<double>();
+            foreach (var target in targets.Where(t => DisplayedIn(structure, new[] { t.View })))
+            {
+                var view = (ProfileView)tr.GetObject(target.View, OpenMode.ForRead);
+                double station = Station((Alignment)tr.GetObject(view.AlignmentId, OpenMode.ForRead), structure.Position);
+                if (InvertProfileGeometry.Covers(target.Points, station, station))
+                    values.Add(InvertProfileGeometry.JunctionLevel(target.Points, station));
+            }
+            // Multiple branches may have independent drop levels at a shared
+            // structure. A branch without its own target uses the lowest.
+            return values.Count == 0 ? (double?)null : values.Min();
+        }
+
+        private static PipeChange FitConnectedPipe(Pipe pipe, IDictionary<ObjectId, double> levels,
+            IDictionary<ObjectId, Part> parts)
+        {
+            if (pipe.IsReferenceObject) throw new InvalidOperationException("Referenced connected pipe " + pipe.Name + " cannot be edited.");
+            var a = pipe.StartPoint; var b = pipe.EndPoint;
+            double dx = b.X - a.X, dy = b.Y - a.Y;
+            double length = Math.Sqrt(dx * dx + dy * dy), radius = pipe.InnerHeight / 2;
+            if (length <= Tol || radius <= 0 || !InvertProfileGeometry.Finite(radius))
+                throw new InvalidOperationException("Cannot determine geometry of connected pipe " + pipe.Name + ".");
+            double Centre(ObjectId id, double fallback)
+            {
+                if (id.IsNull) return fallback;
+                var point = ((Structure)parts[id]).Position;
+                return ((point.X - a.X) * dx + (point.Y - a.Y) * dy) / length;
+            }
+            double ca = Centre(pipe.StartStructureId, 0), cb = Centre(pipe.EndStructureId, length);
+            double? ta = levels.TryGetValue(pipe.StartStructureId, out var va) ? va : (double?)null;
+            double? tb = levels.TryGetValue(pipe.EndStructureId, out var vb) ? vb : (double?)null;
+            var fit = InvertProfileGeometry.FitConnection(length, ca, cb, a.Z - radius, b.Z - radius, ta, tb);
+            var v1 = new InvertProfileGeometry.Vertex(0, fit.Item1);
+            var v2 = new InvertProfileGeometry.Vertex(length, fit.Item2);
+            var span = new Span { Pipe = pipe, StartStructure = pipe.StartStructureId, EndStructure = pipe.EndStructureId,
+                OriginalStart = a, OriginalEnd = b, Radius = radius, A = ca, B = cb, EndpointA = 0, EndpointB = length,
+                InvertA = InvertProfileGeometry.Interpolate(new InvertProfileGeometry.Vertex(0,a.Z-radius), new InvertProfileGeometry.Vertex(length,b.Z-radius),ca),
+                InvertB = InvertProfileGeometry.Interpolate(new InvertProfileGeometry.Vertex(0,a.Z-radius), new InvertProfileGeometry.Vertex(length,b.Z-radius),cb) };
+            return new PipeChange { Span = span, AutoConnection = true,
+                A = InvertProfileGeometry.Interpolate(v1,v2,ca), B = InvertProfileGeometry.Interpolate(v1,v2,cb),
+                Start = new Point3d(a.X,a.Y,fit.Item1+radius), End = new Point3d(b.X,b.Y,fit.Item2+radius) };
+        }
+
         private static void Update(Document doc, Transaction tr, PipeInvertOptions options,
             IDictionary<ObjectId, Part> parts, IList<Part> selected)
         {
             var targets = ReadTargets(tr, options, selected);
             var changes = new Dictionary<ObjectId, PipeChange>();
-            foreach (Pipe pipe in selected.OfType<Pipe>())
+            // Expand only around selected parts, never the entire network.
+            var seed = new HashSet<ObjectId>(selected.OfType<Structure>().Select(s => s.ObjectId));
+            foreach (var pipe in selected.OfType<Pipe>())
+                foreach (var id in new[] { pipe.StartStructureId, pipe.EndStructureId })
+                    if (!id.IsNull) seed.Add(id);
+            var candidates = selected.OfType<Pipe>().ToList();
+            if (options.ConnectedPipes)
+                candidates = candidates.Concat(seed.SelectMany(id => SewerPipeConnections.PipeIds((Structure)parts[id]))
+                    .Select(id => (Pipe)parts[id])).GroupBy(p => p.ObjectId).Select(group => group.First()).ToList();
+            foreach (Pipe pipe in candidates)
                 foreach (ObjectId viewId in options.Views.Where(v => DisplayedIn(pipe, new[] { v })))
                 {
-                    var span = ReadSpan(pipe, (ProfileView)tr.GetObject(viewId, OpenMode.ForRead), tr);
+                    var view = (ProfileView)tr.GetObject(viewId, OpenMode.ForRead);
+                    var alignment = (Alignment)tr.GetObject(view.AlignmentId, OpenMode.ForRead);
+                    var centreA = pipe.StartStructureId.IsNull ? pipe.StartPoint : ((Structure)parts[pipe.StartStructureId]).Position;
+                    var centreB = pipe.EndStructureId.IsNull ? pipe.EndPoint : ((Structure)parts[pipe.EndStructureId]).Position;
+                    // Crossing pipes and partial target coverage are handled
+                    // by the junction pass, not by profile station interpolation.
+                    if (Math.Abs(Station(alignment,centreA)-Station(alignment,centreB))<=Tol ||
+                        Math.Abs(Station(alignment,pipe.StartPoint)-Station(alignment,pipe.EndPoint))<=Tol) continue;
+                    var span = ReadSpan(pipe, view, tr);
                     var matching = targets.Where(t => t.View == viewId && InvertProfileGeometry.Covers(t.Points, span.A, span.B)).ToList();
                     if (matching.Count == 0) continue; // another checked view may own this run
                     double maxDeviation = 0;
@@ -347,13 +410,34 @@ namespace CETools.Civil3D
                     if (previous != null) change.Deviation = Math.Max(previous.Deviation, change.Deviation);
                     changes[pipe.ObjectId] = change;
                 }
-            var missing = selected.OfType<Pipe>().Where(p => !changes.ContainsKey(p.ObjectId)).ToList();
-            if (missing.Count > 0) throw new InvalidOperationException("No target fully covers selected pipe(s): " + string.Join(", ", missing.Select(p => p.Name).Take(15)));
             var structures = new HashSet<ObjectId>(selected.OfType<Structure>().Select(s => s.ObjectId));
-            if (options.ConnectedStructures)
+            if (options.ConnectedStructures || options.ConnectedPipes)
                 foreach (var change in changes.Values)
                     foreach (var id in new[] { change.Span.StartStructure, change.Span.EndStructure })
                         if (!id.IsNull) structures.Add(id);
+            if (options.ConnectedPipes)
+            {
+                var levels = new Dictionary<ObjectId,double>();
+                foreach (var change in changes.Values)
+                    foreach (var end in new[] { Tuple.Create(change.Span.StartStructure,change.A), Tuple.Create(change.Span.EndStructure,change.B) })
+                        if (!end.Item1.IsNull)
+                            levels[end.Item1] = levels.TryGetValue(end.Item1,out var old) ? Math.Min(old,end.Item2) : end.Item2;
+                foreach (var id in seed.Concat(structures).Distinct())
+                {
+                    var level = JunctionTarget((Structure)parts[id],targets,tr);
+                    if (level.HasValue)
+                        levels[id] = levels.TryGetValue(id,out var old) ? Math.Min(old,level.Value) : level.Value;
+                }
+                foreach (var id in levels.Keys) structures.Add(id);
+                // Match every connected end at these junctions, including
+                // crossing/incoming pipes absent from the checked profile.
+                // Preserve full own-profile fits and unmatched remote ends.
+                foreach (var pipeId in levels.Keys.SelectMany(id => SewerPipeConnections.PipeIds((Structure)parts[id])).Distinct())
+                    if (!changes.ContainsKey(pipeId))
+                        changes[pipeId] = FitConnectedPipe((Pipe)parts[pipeId],levels,parts);
+            }
+            var missing = selected.OfType<Pipe>().Where(p => !changes.ContainsKey(p.ObjectId)).ToList();
+            if (missing.Count > 0) throw new InvalidOperationException("No target covers a selected pipe or its connected junction: " + string.Join(", ", missing.Select(p => p.Name).Take(15)));
             var structureChanges = new List<StructureChange>();
             foreach (ObjectId id in structures)
             {
@@ -364,7 +448,7 @@ namespace CETools.Civil3D
                 {
                     var pipe = (Pipe)parts[pipeId]; bool start = pipe.StartStructureId == id;
                     if (changes.TryGetValue(pipeId, out var change))
-                    { double value = start ? change.A : change.B; connectedInverts.Add(value); moved.Add(value); }
+                    { double value = start ? change.A : change.B; connectedInverts.Add(Math.Min(value,(start ? change.Start.Z : change.End.Z)-change.Span.Radius)); moved.Add(value); }
                     else connectedInverts.Add(SewerPipeConnections.Invert(pipe, start));
                 }
                 double invert;
@@ -386,6 +470,7 @@ namespace CETools.Civil3D
                     invert = values[0];
                 }
                 double sump = invert - (double)options.SumpOffset;
+                if (options.ConnectedPipes && connectedInverts.Count > 0) sump = Math.Min(invert,connectedInverts.Min()) - (double)options.SumpOffset;
                 if (connectedInverts.Any(v => v < sump - Tol))
                     throw new InvalidOperationException("Structure " + structure.Name + " has an unselected/lower connected pipe below the target sump. Include that pipe or lower the target.");
                 structureChanges.Add(new StructureChange { Part = structure, Sump = sump,
@@ -394,6 +479,26 @@ namespace CETools.Civil3D
             if (changes.Count + structureChanges.Count == 0) throw new InvalidOperationException("No changes matched the selected targets.");
             string preview = string.Join("\n", changes.Values.Select(c => string.Format(CultureInfo.InvariantCulture,
                 "{0}: start {1:F3} -> {2:F3}; end {3:F3} -> {4:F3}", c.Span.Pipe.Name, c.Span.InvertA, c.A, c.Span.InvertB, c.B)).Take(45));
+            var automatic = changes.Values.Where(c => c.AutoConnection).ToList();
+            var additional = changes.Values.Count(c => !selected.Any(p => p.ObjectId == c.Span.Pipe.ObjectId));
+            var gradeWarnings = changes.Values.Where(c =>
+            {
+                double dx=c.End.X-c.Start.X, dy=c.End.Y-c.Start.Y;
+                double length=Math.Sqrt(dx*dx+dy*dy);
+                if (length<=Tol) return true;
+                double fall=c.Start.Z-c.End.Z;
+                bool forward;
+                if (SewerPipeConnections.TryForward(c.Span.Pipe,tr,out forward) && !forward) fall=-fall;
+                return fall/length < .0065;
+            }).ToList();
+            if (gradeWarnings.Count>0)
+                preview = "CHECK GRADES: " + gradeWarnings.Count + " pipe(s) below 0.65% or adverse in their original flow direction. Review before Apply.\n" +
+                    string.Join(", ",gradeWarnings.Take(25).Select(c=>c.Span.Pipe.Name)) + "\n\n" + preview;
+            if (additional>0 || automatic.Count>0)
+                preview = "AUTO CONNECTIONS: " + additional + " additional pipe(s); " + automatic.Count +
+                    " junction-fit pipe(s). Unmatched remote physical ends remain unchanged. Junctions without an own target use the lowest target at a drop.\n" +
+                    string.Join("\n",automatic.Take(45).Select(c=>string.Format(CultureInfo.InvariantCulture,
+                        "{0}: start {1:F3} -> {2:F3}; end {3:F3} -> {4:F3}",c.Span.Pipe.Name,c.Span.OriginalStart.Z-c.Span.Radius,c.Start.Z-c.Span.Radius,c.Span.OriginalEnd.Z-c.Span.Radius,c.End.Z-c.Span.Radius))) + "\n\n" + preview;
             var approximated = changes.Values.Where(c => c.Deviation > Tol).OrderByDescending(c => c.Deviation).ToList();
             if (approximated.Count > 0)
             {

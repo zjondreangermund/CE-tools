@@ -48,6 +48,29 @@ namespace CETools.Civil3D
             return values[0];
         }
 
+        internal static double JunctionLevel(IList<Vertex> points, double station)
+        {
+            if (!Covers(points, station, station))
+                throw new InvalidOperationException("No target covers this junction.");
+            var exact = points.Where(p => Math.Abs(p.Station - station) <= Tolerance).ToList();
+            return exact.Count > 0 ? exact.Min(p => p.Elevation) : At(points, station, station);
+        }
+
+        // A branch crossing the profile has no useful station span. Use its
+        // own plan-axis coordinates; preserve a remote physical end if it has
+        // no target. End coordinates are distances along the branch itself.
+        internal static Tuple<double, double> FitConnection(double physicalLength,
+            double centreA, double centreB, double originalA, double originalB,
+            double? targetA, double? targetB)
+        {
+            double a = targetA.HasValue ? centreA : 0;
+            double b = targetB.HasValue ? centreB : physicalLength;
+            if (b - a <= Tolerance) throw new InvalidOperationException("Connected pipe has no usable plan length.");
+            var va = new Vertex(a, targetA ?? originalA);
+            var vb = new Vertex(b, targetB ?? originalB);
+            return Tuple.Create(Interpolate(va, vb, 0), Interpolate(va, vb, physicalLength));
+        }
+
         internal static bool Covers(IList<Vertex> points, double a, double b)
         {
             return Math.Min(a, b) >= points[0].Station - Tolerance &&

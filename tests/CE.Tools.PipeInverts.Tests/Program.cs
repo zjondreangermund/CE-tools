@@ -35,6 +35,15 @@ Equal(dropDeviation, 1.15);
 var atDrop = G.FitPipe(G.Normalize(source), 180, 240, true, out double atDropDeviation);
 Equal(atDrop.Item1, 111.1); Equal(atDropDeviation, 0);
 Reject(() => G.FitPipe(kink, -5, 60, true, out _));
+Equal(G.JunctionLevel(G.Normalize(source),180),111.1);
+Equal(G.JunctionLevel(G.Normalize(source),240),110.6);
+Equal(G.JunctionLevel(G.Normalize(source),30),114.2);
+var branch = G.FitConnection(20,-1,21,98,97,101,null);
+Equal(branch.Item1,101-4.0/21); Equal(branch.Item2,97);
+var reverseBranch = G.FitConnection(20,-1,21,98,97,null,96);
+Equal(reverseBranch.Item1,98); Equal(reverseBranch.Item2,98-40.0/21);
+var both = G.FitConnection(20,-1,21,98,97,100,99);
+Equal(both.Item1,100-1.0/22); Equal(both.Item2,99+1.0/22);
 // Wall connection offsets are evaluated on the centre-to-centre target grade.
 Equal(G.Interpolate(new G.Vertex(0, 100), new G.Vertex(60, 99.4), 0.5), 99.995);
 Reject(() => G.Normalize(new[] { new G.Vertex(0, 100), new G.Vertex(40, 99), new G.Vertex(20, 98), new G.Vertex(60, 97) }));

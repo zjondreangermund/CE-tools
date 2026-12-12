@@ -22,6 +22,7 @@ namespace CETools.Civil3D
         internal readonly HashSet<ObjectId> Targets = new HashSet<ObjectId>();
         internal bool AllParts, ConnectedStructures = true, MoveRims;
         internal bool SeparateSegments;
+        internal bool ConnectedPipes = true;
         internal bool FitPipeEnds = true;
         internal int ViewSort;
         internal decimal SumpOffset;
@@ -39,7 +40,7 @@ namespace CETools.Civil3D
         private readonly ComboBox scope, layer;
         private readonly ComboBox fitMode;
         private bool sortingViews;
-        private readonly CheckBox connected, rims;
+        private readonly CheckBox connected, rims, connectedPipes;
         private readonly NumericUpDown offset;
         private readonly NumericUpDown overlapTolerance;
         private readonly Button views;
@@ -101,6 +102,10 @@ namespace CETools.Civil3D
                 fitMode.SelectedIndex = options.FitPipeEnds ? 0 : 1;
                 Add(root, "Target bends / drops", fitMode);
                 Add(root, "", new Label { Text = "Match the invert at each pipe end. Existing pipes stay straight; review any deviation from the target. Drops at structure centres are retained.",
+                    AutoSize = true, MaximumSize = new Size(460, 0) });
+                connectedPipes = new CheckBox { Name = "AutoConnectedPipes", Text = "Match all incoming / outgoing connected pipes", Checked = options.ConnectedPipes, AutoSize = true };
+                Add(root, "Junction pipes", connectedPipes);
+                Add(root, "", new Label { Text = "Updates connected ends even outside checked views. Unmatched remote ends stay fixed; connected junction sumps resize automatically. Review changed grades before Apply.",
                     AutoSize = true, MaximumSize = new Size(460, 0) });
                 connected = new CheckBox { Text = "Include structures connected to selected pipes", Checked = options.ConnectedStructures, AutoSize = true };
                 Add(root, "Structure inverts", connected);
@@ -171,6 +176,7 @@ namespace CETools.Civil3D
             options.SumpOffset = offset.Value;
             options.ViewOverlapTolerance = overlapTolerance.Value;
             options.FitPipeEnds = fitMode.SelectedIndex == 0;
+            options.ConnectedPipes = connectedPipes.Checked;
         }
         private void ViewCaption()
         {
