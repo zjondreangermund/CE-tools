@@ -33,7 +33,7 @@ internal static class Program
         var state = new PipeInvertOptions { SeparateSegments = separateSegments,
             Layer = separateSegments ? "CE-PIPE-INVERT-PROFILE" : update ? "<All layers>" : "CE-SEWER-INVERT" };
         var choices = Enumerable.Range(1, 32).Select(n => new PipeInvertViewChoice {
-            Id = new ObjectId(n), Name = "P-" + n + " Profile view " + n }).ToList();
+            Id = new ObjectId(n), Name = "P-" + n + " Profile view " + n, Length = n * 25 }).ToList();
         state.Views.Add(choices[0].Id);
         state.Parts.Add(new ObjectId(100)); state.Targets.Add(new ObjectId(200));
         using var form = new PipeInvertDialog(state, choices, new[] { "0", "CE-SEWER-INVERT" }, update);
@@ -52,6 +52,13 @@ internal static class Program
                 Check(panel.Visible && list.Visible && list.Height > 50, "Clicking the profile selector must expose a usable checklist.");
                 Check(list.FindForm() == form && panel.FindForm() == form, "Picker must be inside the CAD-owned dialog, without a separate popup window.");
                 Check(list.Items.Count == 32 && list.CheckedItems.Count == 1, "Existing checks must initialize correctly.");
+                var sort = Find<ComboBox>(form, "ProfileViewsSort");
+                sort.SelectedIndex = 1;
+                Check(((PipeInvertViewChoice)list.Items[0]).Id.Equals(choices[31].Id), "Longest view must be first.");
+                Check(state.Views.SetEquals(new[] { choices[0].Id }) && state.Parts.Count == 1 && state.Targets.Count == 1, "Sorting must preserve selected views and drawing picks.");
+                sort.SelectedIndex = 2;
+                Check(((PipeInvertViewChoice)list.Items[0]).Id.Equals(choices[0].Id), "Shortest view must be first.");
+                sort.SelectedIndex = 0;
                 Check(list.BackColor == (theme == "Light" ? Color.White : Color.FromArgb(28, 35, 49)), "Checklist must inherit the CE light/dark theme.");
                 var actions = Find<FlowLayoutPanel>(form, "DialogActions");
                 Check(actions.Visible && actions.Bottom <= form.ClientSize.Height, "Actions must stay inside the dialog.");
@@ -77,7 +84,10 @@ internal static class Program
                     var tolerance = Find<NumericUpDown>(form, "ViewOverlapTolerance");
                     Check(tolerance.Value == 5m && tolerance.Minimum == 0, "View tolerance must have a usable nonnegative default.");
                     tolerance.Value = 12.500m;
+                    var fit = Find<ComboBox>(form, "PipeKinkMode");
+                    Check(fit.SelectedIndex == 0, "Endpoint fit is default."); fit.SelectedIndex = 1;
                     Find<Button>(form, "PickTargets").PerformClick();
+                    Check(!state.FitPipeEnds, "Strict fit mode must persist during drawing picks.");
                     Check(state.ViewOverlapTolerance == 12.500m, "Tolerance must persist when leaving the popup for drawing selection.");
                 }
             }

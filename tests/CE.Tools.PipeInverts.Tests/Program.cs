@@ -25,6 +25,16 @@ foreach (var vertices in new[] { source.AsEnumerable(), source.Reverse() }) {
 }
 var straight = G.Normalize(new[] { new G.Vertex(0, 100), new G.Vertex(30, 99.7), new G.Vertex(60, 99.4) });
 Equal(G.FitPipe(straight, 0, 60).Item2, 99.4);
+var kink = G.Normalize(new[] { new G.Vertex(0, 100), new G.Vertex(30, 99.8), new G.Vertex(60, 98) });
+Reject(() => G.FitPipe(kink, 0, 60));
+var kinkFit = G.FitPipe(kink, 0, 60, true, out double kinkDeviation);
+Equal(kinkFit.Item1, 100); Equal(kinkFit.Item2, 98); Equal(kinkDeviation, .8);
+var dropFit = G.FitPipe(G.Normalize(source.Reverse()), 240, 120, true, out double dropDeviation);
+Equal(dropFit.Item1, 110.6); Equal(dropFit.Item2, 113.3);
+Equal(dropDeviation, 1.15);
+var atDrop = G.FitPipe(G.Normalize(source), 180, 240, true, out double atDropDeviation);
+Equal(atDrop.Item1, 111.1); Equal(atDropDeviation, 0);
+Reject(() => G.FitPipe(kink, -5, 60, true, out _));
 // Wall connection offsets are evaluated on the centre-to-centre target grade.
 Equal(G.Interpolate(new G.Vertex(0, 100), new G.Vertex(60, 99.4), 0.5), 99.995);
 Reject(() => G.Normalize(new[] { new G.Vertex(0, 100), new G.Vertex(40, 99), new G.Vertex(20, 98), new G.Vertex(60, 97) }));

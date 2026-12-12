@@ -11,7 +11,8 @@ namespace CETools.Civil3D
     {
         internal ObjectId Id;
         internal string Name;
-        public override string ToString() { return Name; }
+        internal double Length;
+        public override string ToString() { return Name + " - " + Length.ToString("0.##") + " units"; }
     }
 
     internal sealed class PipeInvertOptions
@@ -21,6 +22,8 @@ namespace CETools.Civil3D
         internal readonly HashSet<ObjectId> Targets = new HashSet<ObjectId>();
         internal bool AllParts, ConnectedStructures = true, MoveRims;
         internal bool SeparateSegments;
+        internal bool FitPipeEnds = true;
+        internal int ViewSort;
         internal decimal SumpOffset;
         internal decimal ViewOverlapTolerance = 5.000m;
         internal string Layer = "CE-SEWER-INVERT";
@@ -34,6 +37,8 @@ namespace CETools.Civil3D
         private readonly PipeInvertOptions options;
         private readonly bool update;
         private readonly ComboBox scope, layer;
+        private readonly ComboBox fitMode;
+        private bool sortingViews;
         private readonly CheckBox connected, rims;
         private readonly NumericUpDown offset;
         private readonly NumericUpDown overlapTolerance;
@@ -91,6 +96,12 @@ namespace CETools.Civil3D
                 Add(root, "View border tolerance", overlapTolerance);
                 Add(root, "", new Label { Text = "Drawing units around the plotted grid. Target ends may extend beyond the view; this margin also accepts targets just above/below it.",
                     AutoSize = true, MaximumSize = new Size(460, 0) });
+                fitMode = new ComboBox { Name = "PipeKinkMode", DropDownStyle = ComboBoxStyle.DropDownList };
+                fitMode.Items.AddRange(new object[] { "Fit pipe ends (allow intermediate kinks)", "Exact grade only (reject intermediate kinks)" });
+                fitMode.SelectedIndex = options.FitPipeEnds ? 0 : 1;
+                Add(root, "Target bends / drops", fitMode);
+                Add(root, "", new Label { Text = "Match the invert at each pipe end. Existing pipes stay straight; review any deviation from the target. Drops at structure centres are retained.",
+                    AutoSize = true, MaximumSize = new Size(460, 0) });
                 connected = new CheckBox { Text = "Include structures connected to selected pipes", Checked = options.ConnectedStructures, AutoSize = true };
                 Add(root, "Structure inverts", connected);
                 offset = new NumericUpDown { Minimum = 0, Maximum = 100, DecimalPlaces = 3,
@@ -100,7 +111,7 @@ namespace CETools.Civil3D
                     AutoSize = true, MaximumSize = new Size(460, 0) });
                 rims = new CheckBox { Text = "Move rims by the same amount as the sump", Checked = options.MoveRims, AutoSize = true };
                 Add(root, "Rim movement", rims);
-                Add(root, "", new Label { Text = "Unchecked: retain ground rim levels and resize structures. Pipe slopes follow the target. Native labels refresh from the model.",
+                Add(root, "", new Label { Text = "Unchecked: retain ground rim levels and resize structures. Pipe slopes follow the matched end levels. Native labels refresh from the model.",
                     AutoSize = true, MaximumSize = new Size(460, 0) });
             }
             // Keep actions visible while the expanded picker/settings scroll.
@@ -159,6 +170,7 @@ namespace CETools.Civil3D
             options.ConnectedStructures = connected.Checked; options.MoveRims = rims.Checked;
             options.SumpOffset = offset.Value;
             options.ViewOverlapTolerance = overlapTolerance.Value;
+            options.FitPipeEnds = fitMode.SelectedIndex == 0;
         }
         private void ViewCaption()
         {
@@ -173,7 +185,7 @@ namespace CETools.Civil3D
             viewList = new CheckedListBox { Name = "ProfileViewsList", CheckOnClick = true,
                 Dock = DockStyle.Fill, IntegralHeight = false, HorizontalScrollbar = true,
                 AccessibleName = "Checked profile views" };
-            foreach (var choice in choices) viewList.Items.Add(choice, options.Views.Contains(choice.Id));
+            PopulateViews();
             var all = new Button { Name = "ProfileViewsSelectAll", Text = "Select all", AutoSize = true };
             var clear = new Button { Name = "ProfileViewsClearAll", Text = "Clear all", AutoSize = true };
             var done = new Button { Name = "ProfileViewsDone", Text = "Done", AutoSize = true };
@@ -182,7 +194,7 @@ namespace CETools.Civil3D
             done.Click += (s, e) => SetViewsExpanded(false);
             viewList.ItemCheck += (s, e) =>
             {
-                if (e.CurrentValue == e.NewValue) return;
+                if (sortingViews || e.CurrentValue == e.NewValue) return;
                 var choice = (PipeInvertViewChoice)viewList.Items[e.Index];
                 if (e.NewValue == CheckState.Checked) options.Views.Add(choice.Id); else options.Views.Remove(choice.Id);
                 // A changed view scope requires explicit re-selection in that scope.
@@ -193,7 +205,11 @@ namespace CETools.Civil3D
             tools.Controls.Add(all); tools.Controls.Add(clear); tools.Controls.Add(done);
             viewListPanel = new Panel { Name = "ProfileViewsPanel", Dock = DockStyle.Fill,
                 Visible = false, Margin = Padding.Empty, Padding = new Padding(0, 4, 0, 0) };
-            viewListPanel.Controls.Add(viewList); viewListPanel.Controls.Add(tools);
+            var sort = new ComboBox { Name = "ProfileViewsSort", Dock = DockStyle.Top, DropDownStyle = ComboBoxStyle.DropDownList };
+            sort.Items.AddRange(new object[] { "Name (A-Z)", "Longest to shortest", "Shortest to longest" });
+            sort.SelectedIndex = Math.Max(0, Math.Min(2, options.ViewSort));
+            sort.SelectedIndexChanged += (s, e) => { options.ViewSort = sort.SelectedIndex; PopulateViews(); };
+            viewListPanel.Controls.Add(viewList); viewListPanel.Controls.Add(tools); viewListPanel.Controls.Add(sort);
             viewSelector = new TableLayoutPanel { Name = "ProfileViewsSelector", ColumnCount = 1,
                 RowCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 Margin = Padding.Empty };
@@ -203,6 +219,19 @@ namespace CETools.Civil3D
             views.Dock = DockStyle.Fill; views.Margin = Padding.Empty;
             viewSelector.Controls.Add(views, 0, 0); viewSelector.Controls.Add(viewListPanel, 0, 1);
             return viewSelector;
+        }
+        private void PopulateViews()
+        {
+            sortingViews = true; viewList.BeginUpdate();
+            try
+            {
+                IEnumerable<PipeInvertViewChoice> ordered = choices;
+                if (options.ViewSort == 1) ordered = choices.OrderByDescending(v => v.Length).ThenBy(v => v.Name, StringComparer.CurrentCultureIgnoreCase);
+                else if (options.ViewSort == 2) ordered = choices.OrderBy(v => v.Length).ThenBy(v => v.Name, StringComparer.CurrentCultureIgnoreCase);
+                viewList.Items.Clear();
+                foreach (var choice in ordered) viewList.Items.Add(choice, options.Views.Contains(choice.Id));
+            }
+            finally { viewList.EndUpdate(); sortingViews = false; }
         }
         private void CheckViews(bool check)
         {
@@ -215,7 +244,7 @@ namespace CETools.Civil3D
         {
             viewsExpanded = expanded;
             viewSelector.SuspendLayout();
-            viewSelector.RowStyles[1].Height = expanded ? 220 * DeviceDpi / 96f : 0;
+            viewSelector.RowStyles[1].Height = expanded ? 250 * DeviceDpi / 96f : 0;
             viewListPanel.Visible = expanded;
             viewSelector.ResumeLayout(true);
             ViewCaption();

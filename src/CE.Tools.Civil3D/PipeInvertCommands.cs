@@ -62,7 +62,7 @@ namespace CETools.Civil3D
             {
                 views = ModelIds(doc.Database, tr).Select(id => tr.GetObject(id, OpenMode.ForRead, false))
                     .OfType<ProfileView>().Where(v => !v.IsReferenceObject)
-                    .Select(v => new PipeInvertViewChoice { Id = v.ObjectId, Name = v.Name + " [" + v.Handle + "]" })
+                    .Select(v => new PipeInvertViewChoice { Id = v.ObjectId, Name = v.Name + " [" + v.Handle + "]", Length = Math.Abs(v.StationEnd - v.StationStart) })
                     .OrderBy(v => v.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
                 var table = (LayerTable)tr.GetObject(doc.Database.LayerTableId, OpenMode.ForRead);
                 layers = table.Cast<ObjectId>().Select(id => ((LayerTableRecord)tr.GetObject(id, OpenMode.ForRead)).Name)
@@ -308,7 +308,7 @@ namespace CETools.Civil3D
         private sealed class PipeChange
         {
             internal Span Span;
-            internal double A, B;
+            internal double A, B, Deviation;
             internal Point3d Start, End;
         }
         private sealed class StructureChange
@@ -327,17 +327,24 @@ namespace CETools.Civil3D
                     var span = ReadSpan(pipe, (ProfileView)tr.GetObject(viewId, OpenMode.ForRead), tr);
                     var matching = targets.Where(t => t.View == viewId && InvertProfileGeometry.Covers(t.Points, span.A, span.B)).ToList();
                     if (matching.Count == 0) continue; // another checked view may own this run
-                    var fits = matching.Select(t => InvertProfileGeometry.FitPipe(t.Points, span.A, span.B)).ToList();
+                    double maxDeviation = 0;
+                    var fits = matching.Select(t => {
+                        double deviation;
+                        var result = InvertProfileGeometry.FitPipe(t.Points, span.A, span.B, options.FitPipeEnds, out deviation);
+                        maxDeviation = Math.Max(maxDeviation, deviation);
+                        return result;
+                    }).ToList();
                     var fit = fits[0];
                     if (fits.Any(f => Math.Abs(f.Item1 - fit.Item1) > Tol || Math.Abs(f.Item2 - fit.Item2) > Tol))
                         throw new InvalidOperationException("Selected targets give different inverts for pipe " + pipe.Name + ". Select its intended target only.");
                     var a = new InvertProfileGeometry.Vertex(span.A, fit.Item1); var b = new InvertProfileGeometry.Vertex(span.B, fit.Item2);
-                    var change = new PipeChange { Span = span, A = fit.Item1, B = fit.Item2,
+                    var change = new PipeChange { Span = span, A = fit.Item1, B = fit.Item2, Deviation = maxDeviation,
                         Start = new Point3d(span.OriginalStart.X, span.OriginalStart.Y, InvertProfileGeometry.Interpolate(a, b, span.EndpointA) + span.Radius),
                         End = new Point3d(span.OriginalEnd.X, span.OriginalEnd.Y, InvertProfileGeometry.Interpolate(a, b, span.EndpointB) + span.Radius) };
                     if (changes.TryGetValue(pipe.ObjectId, out var previous) &&
                         (previous.Start.DistanceTo(change.Start) > Tol || previous.End.DistanceTo(change.End) > Tol))
                         throw new InvalidOperationException("Conflicting targets in different views for pipe " + pipe.Name + ".");
+                    if (previous != null) change.Deviation = Math.Max(previous.Deviation, change.Deviation);
                     changes[pipe.ObjectId] = change;
                 }
             var missing = selected.OfType<Pipe>().Where(p => !changes.ContainsKey(p.ObjectId)).ToList();
@@ -387,8 +394,19 @@ namespace CETools.Civil3D
             if (changes.Count + structureChanges.Count == 0) throw new InvalidOperationException("No changes matched the selected targets.");
             string preview = string.Join("\n", changes.Values.Select(c => string.Format(CultureInfo.InvariantCulture,
                 "{0}: start {1:F3} -> {2:F3}; end {3:F3} -> {4:F3}", c.Span.Pipe.Name, c.Span.InvertA, c.A, c.Span.InvertB, c.B)).Take(45));
+            var approximated = changes.Values.Where(c => c.Deviation > Tol).OrderByDescending(c => c.Deviation).ToList();
+            if (approximated.Count > 0)
+            {
+                string warning = "\n\nWARNING: " + approximated.Count + " pipe(s) contain interior target kinks/drops. " +
+                    "Existing pipes remain straight between matched structure-centre inverts. No structures will be inserted. " +
+                    "Maximum vertical deviation: " + approximated[0].Deviation.ToString("F4", CultureInfo.InvariantCulture) + " elevation units. " +
+                    "Check grades and cover before accepting.\n" +
+                    string.Join("\n", approximated.Take(20).Select(c => c.Span.Pipe.Name + ": max deviation " + c.Deviation.ToString("F4", CultureInfo.InvariantCulture))) +
+                    (approximated.Count > 20 ? "\nAdditional affected pipes: " + (approximated.Count - 20) : "");
+                preview = warning.TrimStart() + "\n\n" + preview;
+            }
             preview += "\n\nPipes: " + changes.Count + "; structures: " + structureChanges.Count +
-                ".\nSlopes will follow the target; structure drops are retained. Sump offset: " + options.SumpOffset +
+                ".\nPipe ends follow the target; drops at structures are retained. Sump offset: " + options.SumpOffset +
                 ".\nRims: " + (options.MoveRims ? "move with sumps (surface adjustment disabled)." : "retain current elevation.");
             if (!CeMessageDialog.Show("Review invert changes", preview, true)) return;
             var pipeBefore = parts.Values.OfType<Pipe>().ToDictionary(p => p.ObjectId, p => Tuple.Create(p.StartPoint, p.EndPoint));

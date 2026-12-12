@@ -56,13 +56,24 @@ namespace CETools.Civil3D
 
         internal static Tuple<double, double> FitPipe(IList<Vertex> points, double a, double b)
         {
+            double deviation;
+            return FitPipe(points, a, b, false, out deviation);
+        }
+
+        // Sample each pipe at its own structure-centre stations. An actual
+        // vertical drop at a structure retains independent in/out elevations.
+        // An interior kink is representable only by a straight chord unless
+        // the network is split; report its maximum real elevation deviation.
+        internal static Tuple<double, double> FitPipe(IList<Vertex> points, double a, double b,
+            bool fitEnds, out double deviation)
+        {
             if (Math.Abs(a - b) <= Tolerance) throw new InvalidOperationException("A crossing/vertical pipe has no usable station span.");
             double start = At(points, a, b), end = At(points, b, a);
-            // A Civil 3D pipe is straight in profile. Never silently claim to fit
-            // a kink or drop that occurs between its connected structures.
+            deviation = 0;
             foreach (var point in points.Where(p => p.Station > Math.Min(a, b) + Tolerance && p.Station < Math.Max(a, b) - Tolerance))
-                if (Math.Abs(point.Elevation - Interpolate(new Vertex(a, start), new Vertex(b, end), point.Station)) > Tolerance)
-                    throw new InvalidOperationException("A target bends or drops inside a pipe. Add a structure there or edit the target.");
+                deviation = Math.Max(deviation, Math.Abs(point.Elevation - Interpolate(new Vertex(a, start), new Vertex(b, end), point.Station)));
+            if (!fitEnds && deviation > Tolerance)
+                throw new InvalidOperationException("A target bends or drops inside a pipe. Choose Fit pipe ends in the popup, or add a structure for an exact fit.");
             return Tuple.Create(start, end);
         }
 

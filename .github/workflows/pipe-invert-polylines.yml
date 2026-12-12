@@ -13,7 +13,12 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
+      - run: python scripts/Refresh-PipeInvert-KinkKit.py
       - run: python scripts/Validate-PipeInvert-SourceKit.py
       - run: dotnet run --project tests/CE.Tools.PipeInverts.Tests
       - run: dotnet build tests/CE.Tools.PipeInverts.ApiCompile.Tests
       - run: dotnet run --project tests/CE.Tools.PipeInverts.Ui.Tests
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CE-Tools-Pipe-Invert-Kink-UpdateKit
+          path: downloads/CE-Tools-Production-Sewer-Refresh-Menu-UPDATED.zip

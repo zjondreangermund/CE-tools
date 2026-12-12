@@ -126,3 +126,6 @@ geometry constraints, especially at wall-offset connections.
 - CI repeats geometry and API checks on Windows. Interactive Civil 3D drawing
   validation remains required, including undo, two-view matching, different
   vertical exaggerations, branch junctions, rim controls and catalogue resizing.
+
+## 12 December: target kinks and profile length sorting
+In CE_UPDATEPIPEINVERTS select Fit pipe ends (allow intermediate kinks), the default, to match the orange target at each pipe's structure-centre stations. True drops exactly at structure stations retain distinct incoming/outgoing inverts. Where an intermediate kink falls inside one existing straight pipe, the pipe follows the endpoint chord, not the intermediate vertex; the review lists affected pipes and maximum vertical deviation. Exact grade only retains strict rejection. No automatic structure insertion or topology changes. Check slope, cover and design before Apply. Existing rim and rollback rules remain. Profile checklist supports sorting by length without losing picks; CE_PROFILEVIEWARRANGE supports physical horizontal/vertical/grid arrangement longest-to-shortest or shortest-to-longest by displayed station span. Native drawing verification pending.

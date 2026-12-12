@@ -218,8 +218,8 @@ namespace CETools.Civil3D
                 "01 Layout",
                 "Sort order",
                 "Branch / alignment order",
-                "Branch/alignment order places Branch-1, Branch-2, Branch-3, etc. in sequence. Current position orders the existing views top-to-bottom then left-to-right.",
-                new[] { "Branch / alignment order", "Profile view name", "Current position" });
+                "Branch/alignment order places Branch-1, Branch-2, Branch-3, etc. in sequence. Length uses the displayed station range, not plotted width. Current position orders top-to-bottom then left-to-right.",
+                new[] { "Branch / alignment order", "Profile view name", "Current position", "Longest to shortest", "Shortest to longest" });
             settings.AddPositiveDouble(
                 "HorizontalSpacing",
                 "02 Spacing",
@@ -377,7 +377,8 @@ namespace CETools.Civil3D
                     {
                         Item = view,
                         Min = extents.MinPoint,
-                        Max = extents.MaxPoint
+                        Max = extents.MaxPoint,
+                        StationLength = entity is ProfileView profileView ? Math.Abs(profileView.StationEnd - profileView.StationStart) : 0
                     });
                 }
             }
@@ -393,6 +394,16 @@ namespace CETools.Civil3D
                     .OrderByDescending(item => item.Max.Y)
                     .ThenBy(item => item.Min.X)
                     .ToList();
+            }
+            else if (string.Equals(sort, "Longest to shortest", StringComparison.OrdinalIgnoreCase))
+            {
+                items = items.OrderByDescending(item => item.StationLength)
+                    .ThenBy(item => item.Item.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+            }
+            else if (string.Equals(sort, "Shortest to longest", StringComparison.OrdinalIgnoreCase))
+            {
+                items = items.OrderBy(item => item.StationLength)
+                    .ThenBy(item => item.Item.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
             }
             else if (string.Equals(
                 sort,
@@ -1545,6 +1556,7 @@ namespace CETools.Civil3D
         internal ProfileViewItem Item { get; set; }
         internal Point3d Min { get; set; }
         internal Point3d Max { get; set; }
+        internal double StationLength { get; set; }
     }
 
     internal sealed class ProfileViewBatchResult
