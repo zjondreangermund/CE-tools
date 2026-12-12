@@ -378,7 +378,7 @@ namespace CETools.Civil3D
                         Item = view,
                         Min = extents.MinPoint,
                         Max = extents.MaxPoint,
-                        StationLength = entity is ProfileView profileView ? Math.Abs(profileView.StationEnd - profileView.StationStart) : 0
+                        StationLength = entity is Autodesk.Civil.DatabaseServices.ProfileView profileView ? Math.Abs(profileView.StationEnd - profileView.StationStart) : 0
                     });
                 }
             }

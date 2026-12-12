@@ -5,7 +5,7 @@ root=pathlib.Path(__file__).resolve().parents[1]
 archive=root/'downloads/CE-Tools-Production-Sewer-Refresh-Menu-UPDATED.zip'
 with zipfile.ZipFile(archive) as z:
     files={n:z.read(n) for n in z.namelist() if not n.endswith('/')}
-names=['PipeInvertCommands.cs','PipeInvertDialog.cs','InvertProfileGeometry.cs','ProfileViewBatchCommands.cs']
+names=['PipeInvertCommands.cs','PipeInvertDialog.cs','InvertProfileGeometry.cs','ProfileViewBatchCommands.cs','UniversalDynamicRefreshCommands.cs']
 manifest=json.loads(files['MANIFEST.json'])
 updates={x['target']:x for x in manifest['command_updates']}
 for name in names:
